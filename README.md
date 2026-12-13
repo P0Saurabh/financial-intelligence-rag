@@ -148,4 +148,21 @@ financial-intelligence/
 - [x] Repository initialized with complete initial documentation and planning docs
 - [x] **Phase 0 (part 1)** — Hardware snapshot, runtime check, dataset/license verification, lightweight laptop profile
 - [x] **Core Backend, V1–V4 Workflow, Eval Harness, API, CI & Tests** — 14/14 offline unit, security, calculator, workflow & API tests passing (`pytest`)
-- [ ] **Next (requires manual downloads/installs)** — Install Ollama (`qwen2.5:3b` smoke test), download 3 sample annual reports + FinanceBench slice into `data/raw/`, run real PDF parsing (`pymupdf`/`docling`) and lock genuine V1–V4 benchmark metrics
+- [x] **Frontend UI (Next.js + TypeScript)** — Query workspace, comparison table, document upload/library, evaluation dashboard (`npm run build` passing)
+- [ ] **Deferred (later / on upgraded RTX 5050 laptop or Colab GPU)** — Heavy `[parsing,rag]` extras (`docling`, `langchain`, `langgraph`, `sentence-transformers`, `qdrant-client`), Ollama `qwen2.5:3b`/`7b` live run, real TCS/Infosys/Wipro PDFs + FinanceBench slice, and genuine V1–V4 benchmark numbers
+
+## Quick Local Run (PowerShell)
+
+```powershell
+# 1. Backend tests (lightweight, offline)
+$env:PYTHONPATH="backend;."
+.\.venv\Scripts\pytest.exe backend\tests -v
+
+# 2. Start FastAPI backend (http://localhost:8000/docs)
+$env:PYTHONPATH="backend;."
+.\.venv\Scripts\uvicorn.exe app.main:app --reload --port 8000
+
+# 3. Start Next.js frontend (http://localhost:3000)
+Set-Location frontend
+npm run dev
+```

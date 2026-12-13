@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.agents.workflow import ResearchWorkflow
@@ -39,6 +40,14 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
         max_retries=cfg.max_retrieval_retries,
         max_subqueries=cfg.max_subqueries,
         ollama_client=ollama,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
     app.state.store = store
