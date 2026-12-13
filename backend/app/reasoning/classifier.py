@@ -28,7 +28,10 @@ _CALC_RE = re.compile(
     r"\b(growth|margin|cagr|debt[- ]to[- ]equity|ratio|percentage|percent|yoy|change|difference)\b",
     re.IGNORECASE,
 )
-_COMPARE_RE = re.compile(r"\b(compare|versus|vs\.?|between|rank|higher|lower)\b", re.IGNORECASE)
+_COMPARE_RE = re.compile(
+    r"\b(compare|versus|vs\.?|between|rank|higher|lower|best|highest|largest|biggest|most|top)\b",
+    re.IGNORECASE,
+)
 _TREND_RE = re.compile(r"\b(trend|over time|across|3 years|three years|trajectory)\b", re.IGNORECASE)
 _EXPLAIN_RE = re.compile(r"\b(why|explain|reason|driver|impact|caused)\b", re.IGNORECASE)
 
@@ -42,6 +45,16 @@ _KNOWN_METRICS = [
     "margin",
     "cagr",
 ]
+
+_METRIC_ALIASES: dict[str, str] = {
+    "reven": "revenue",
+    "revnue": "revenue",
+    "sales": "revenue",
+    "income": "revenue",
+    "operat": "operating profit",
+    "prof": "net profit",
+    "prfit": "net profit",
+}
 
 
 @dataclass
@@ -87,8 +100,11 @@ def classify_and_plan(
         found = [normalize_fy(m.group(1)) for m in _FY_RE.finditer(question)]
         years = list(dict.fromkeys(found))
 
-    # Metrics
+    # Metrics (with lightweight typo/alias matching)
     metrics = [m for m in _KNOWN_METRICS if m in q_lower]
+    for alias, canonical in _METRIC_ALIASES.items():
+        if alias in q_lower and canonical not in metrics:
+            metrics.append(canonical)
 
     # Intent
     if _COMPARE_RE.search(question) or len(companies) >= 2:

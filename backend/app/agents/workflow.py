@@ -186,11 +186,12 @@ class ResearchWorkflow:
 
         # 3. Structured facts & Decimal calculations (V3 & V4)
         if state.version in (RagVersion.V3, RagVersion.V4):
-            state.facts = self.store.query_facts(
+            raw_facts = self.store.query_facts(
                 companies=state.companies or None,
                 fiscal_years=state.fiscal_years or None,
                 reporting_basis=request.reporting_basis,
             )
+            state.facts = self._dedupe_preferred_facts(raw_facts)
             state.calculations = self._run_relevant_calculations(state.facts, state.question)
 
         # 4. Compose answer
@@ -307,7 +308,28 @@ class ResearchWorkflow:
         return best
 
     def _compose_answer(self, state: ResearchState, use_llm: bool) -> str:
-        if use_llm and self.ollama and state.citations:
+        # Build concise verified-facts summary (latest fiscal year per company+metric, preferring gold facts)
+        latest_facts: dict[tuple[str, str], FinancialFact] = {}
+        for f in state.facts:
+            key = (f.company, f.metric)
+            prev = latest_facts.get(key)
+            if prev is None or f.fiscal_year > prev.fiscal_year:
+                latest_facts[key] = f
+        gold_facts = sorted(
+            [
+                f
+                for f in latest_facts.values()
+                if f.notes and f.notes.startswith("gold_official_datasheet")
+            ],
+            key=lambda x: (x.company, x.metric),
+        )
+        facts_block = "\n".join(
+            f"- {f.company} {f.fiscal_year} {f.metric.replace('_', ' ')}: "
+            f"{f.value} {f.currency} {f.scale_unit} ({f.reporting_basis.value}) [source: {f.evidence_id}]"
+            for f in gold_facts
+        )
+
+        if use_llm and self.ollama and (state.citations or gold_facts or state.calculations):
             context = "\n\n".join(
                 f"[{c.evidence_id}] ({c.company}, {c.fiscal_year}, PDF p.{c.pdf_page_index})\n{c.text[:900]}"
                 for c in state.citations[:5]
@@ -318,12 +340,15 @@ class ResearchWorkflow:
                 if t.result is not None
             )
             prompt = (
-                "Write a clear, concise, executive answer using ONLY the evidence and "
-                "verified calculations below. Lead with the direct answer and key figures "
-                "(with currency, scale unit, fiscal year, and reporting basis). "
-                "Cite sources inline as [Company FY, PDF p.X]. Do not dump raw logs.\n\n"
-                f"Evidence:\n{context}\n\n"
+                "Write a clear, concise, executive answer using ONLY the verified facts, "
+                "verified calculations, and evidence below. Lead with exact numbers and units. "
+                "NEVER output a blank or missing number before a unit (if a company's exact "
+                "figure is missing from Verified Facts, explicitly say it is not verified yet "
+                "and do NOT invent or guess which company is higher). "
+                "Cite sources inline as [Company FY, source/page].\n\n"
+                f"Verified Structured Facts (Official Datasheets):\n{facts_block or 'None'}\n\n"
                 f"Verified Calculations:\n{calc_text or 'None'}\n\n"
+                f"Supporting Text Evidence:\n{context}\n\n"
                 f"Question: {state.question}"
             )
             try:
@@ -335,11 +360,20 @@ class ResearchWorkflow:
                     "Omnifex AI inference engine is currently offline; returned verified extractive evidence instead."
                 )
 
-        if not state.citations and not state.calculations:
+        if not state.citations and not state.calculations and not gold_facts:
             return "Omnifex AI found no matching evidence in the indexed filings for this query."
 
         lines: list[str] = []
+        if gold_facts:
+            lines.append("Verified Structured Figures (Official Datasheets):")
+            for f in gold_facts:
+                lines.append(
+                    f"- {f.company} {f.fiscal_year} {f.metric.replace('_', ' ').title()}: "
+                    f"{f.value} {f.currency} {f.scale_unit} ({f.reporting_basis.value})"
+                )
         if state.calculations:
+            if lines:
+                lines.append("")
             lines.append("Key Verified Metrics (Omnifex AI · Exact Decimal):")
             for calc in state.calculations:
                 if calc.error:
