@@ -276,20 +276,52 @@ class ResearchWorkflow:
                         )
         return traces
 
+    @staticmethod
+    def _best_sentence(text: str, question: str, max_len: int = 280) -> str:
+        """Select the single most informative sentence instead of cutting mid-word."""
+        import re
+
+        cleaned = re.sub(r"\s+", " ", text).strip()
+        # Strip bracketed section prefix for cleaner prose
+        cleaned = re.sub(r"^\[[^\]]+\]\s*", "", cleaned)
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", cleaned) if len(s.strip()) >= 25]
+        if not sentences:
+            snippet = cleaned[:max_len]
+            if len(cleaned) > max_len and " " in snippet:
+                snippet = snippet.rsplit(" ", 1)[0] + "…"
+            return snippet
+
+        q_terms = {
+            t for t in re.findall(r"[a-z0-9]+", question.lower()) if len(t) >= 3
+        }
+        best = max(
+            sentences,
+            key=lambda s: (
+                sum(1 for t in q_terms if t in s.lower()),
+                1 if any(ch.isdigit() for ch in s) else 0,
+                -abs(len(s) - 160),
+            ),
+        )
+        if len(best) > max_len:
+            best = best[:max_len].rsplit(" ", 1)[0] + "…"
+        return best
+
     def _compose_answer(self, state: ResearchState, use_llm: bool) -> str:
         if use_llm and self.ollama and state.citations:
             context = "\n\n".join(
-                f"[{c.evidence_id}] ({c.company}, {c.fiscal_year}, PDF p.{c.pdf_page_index})\n{c.text}"
+                f"[{c.evidence_id}] ({c.company}, {c.fiscal_year}, PDF p.{c.pdf_page_index})\n{c.text[:900]}"
                 for c in state.citations[:5]
             )
             calc_text = "\n".join(
-                f"- {t.formula_name}: {t.result} {t.unit}"
+                f"- {t.formula_name}: {t.result} {t.unit} (sources: {', '.join(op.evidence_id for op in t.operands)})"
                 for t in state.calculations
                 if t.result is not None
             )
             prompt = (
-                "Answer ONLY using the provided evidence and verified calculations. "
-                "Cite evidence_id in brackets. If evidence is missing, say so.\n\n"
+                "Write a clear, concise, executive answer using ONLY the evidence and "
+                "verified calculations below. Lead with the direct answer and key figures "
+                "(with currency, scale unit, fiscal year, and reporting basis). "
+                "Cite sources inline as [Company FY, PDF p.X]. Do not dump raw logs.\n\n"
                 f"Evidence:\n{context}\n\n"
                 f"Verified Calculations:\n{calc_text or 'None'}\n\n"
                 f"Question: {state.question}"
@@ -304,31 +336,44 @@ class ResearchWorkflow:
                 )
 
         if not state.citations and not state.calculations:
-            return "No matching evidence found in the indexed documents."
+            return "Omnifex AI found no matching evidence in the indexed filings for this query."
 
         lines: list[str] = []
         if state.calculations:
-            lines.append("Verified calculations:")
+            lines.append("Key Verified Metrics (Omnifex AI · Exact Decimal):")
             for calc in state.calculations:
                 if calc.error:
                     lines.append(f"- {calc.formula_name}: noncomparable ({calc.error})")
                 else:
-                    ops = ", ".join(op.evidence_id for op in calc.operands)
-                    lines.append(
-                        f"- {calc.formula_name}: {calc.result} {calc.unit} "
-                        f"[{calc.expression}; sources: {ops}]"
+                    fy_span = (
+                        f"{calc.operands[0].fiscal_year} → {calc.operands[-1].fiscal_year}"
+                        if calc.operands
+                        else ""
                     )
+                    label = calc.formula_name.replace("_", " ").title()
+                    lines.append(f"- {label} ({fy_span}): {calc.result} {calc.unit}")
         if state.citations:
-            lines.append("Top retrieved evidence:")
-            for chunk in state.citations[:3]:
-                snippet = chunk.text.replace("\n", " ")[:220]
+            if lines:
+                lines.append("")
+            lines.append("Supporting Evidence Summary:")
+            seen_texts: set[str] = set()
+            shown = 0
+            for chunk in state.citations:
+                if len(chunk.text.strip()) < 45:
+                    continue
+                excerpt = self._best_sentence(chunk.text, state.question)
+                if excerpt in seen_texts:
+                    continue
+                seen_texts.add(excerpt)
                 page_info = f"PDF p.{chunk.pdf_page_index}"
                 if chunk.printed_page:
-                    page_info += f" (printed p.{chunk.printed_page})"
+                    page_info += f", printed p.{chunk.printed_page}"
                 lines.append(
-                    f"- [{chunk.evidence_id}] {chunk.company} {chunk.fiscal_year} "
-                    f"({chunk.reporting_basis.value}, {page_info}): {snippet}"
+                    f"- {excerpt} [{chunk.company} {chunk.fiscal_year}, {chunk.reporting_basis.value}, {page_info}]"
                 )
+                shown += 1
+                if shown >= 3:
+                    break
         return "\n".join(lines)
 
     def _build_response(

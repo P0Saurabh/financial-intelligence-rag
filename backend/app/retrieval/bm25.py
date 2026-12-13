@@ -70,7 +70,10 @@ class BM25Retriever:
             return []
 
         scored: list[tuple[float, ChunkEvidence]] = []
+        filter_tiny = len(self.chunks) > 20
         for idx, chunk in enumerate(self.chunks):
+            if filter_tiny and len(chunk.text.strip()) < 45:
+                continue
             if not matches_filters(chunk, companies, fiscal_years, reporting_basis):
                 continue
             tf_map = self._doc_freqs[idx]
@@ -84,6 +87,11 @@ class BM25Retriever:
                 denom = tf + self.k1 * (1.0 - self.b + self.b * (dl / (self._avgdl or 1.0)))
                 score += idf * ((tf * (self.k1 + 1.0)) / denom)
             if score > 0.0:
+                # Light boost for chunks with concrete numeric figures on financial queries
+                if any(ch.isdigit() for ch in chunk.text) and any(
+                    kw in q_tokens for kw in ("revenue", "profit", "margin", "debt", "growth", "income", "cash")
+                ):
+                    score *= 1.15
                 scored.append((score, chunk.model_copy(update={"score": round(score, 6)})))
 
         scored.sort(key=lambda item: item[0], reverse=True)

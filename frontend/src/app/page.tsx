@@ -58,7 +58,7 @@ export default function HomePage() {
   const [version, setVersion] = useState<RagVersion>("V4");
   const [companiesInput, setCompaniesInput] = useState("");
   const [yearsInput, setYearsInput] = useState("");
-  const [useLlm, setUseLlm] = useState(false);
+  const [useLlm, setUseLlm] = useState(true);
   const [queryLoading, setQueryLoading] = useState(false);
   const [queryError, setQueryError] = useState<string | null>(null);
   const [queryResult, setQueryResult] = useState<ResearchQueryResponse | null>(null);
