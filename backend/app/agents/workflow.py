@@ -223,13 +223,32 @@ class ResearchWorkflow:
         return self._build_response(research_id, state, start)
 
     @staticmethod
+    def _dedupe_preferred_facts(facts: list[FinancialFact]) -> list[FinancialFact]:
+        """Prefer verified gold datasheet facts over regex-extracted PDF facts."""
+        chosen: dict[tuple[str, str, str], FinancialFact] = {}
+        for f in facts:
+            key = (f.company.lower(), f.fiscal_year.upper(), f.metric.lower())
+            is_gold = bool(f.notes and f.notes.startswith("gold_official_datasheet"))
+            existing = chosen.get(key)
+            if existing is None:
+                chosen[key] = f
+            else:
+                existing_gold = bool(
+                    existing.notes and existing.notes.startswith("gold_official_datasheet")
+                )
+                if is_gold and not existing_gold:
+                    chosen[key] = f
+        return list(chosen.values())
+
+    @classmethod
     def _run_relevant_calculations(
-        facts: list[FinancialFact], question: str
+        cls, facts: list[FinancialFact], question: str
     ) -> list[CalculationTrace]:
         q_lower = question.lower()
         traces: list[CalculationTrace] = []
+        clean_facts = cls._dedupe_preferred_facts(facts)
         by_company: dict[str, list[FinancialFact]] = {}
-        for fact in facts:
+        for fact in clean_facts:
             by_company.setdefault(fact.company, []).append(fact)
 
         for company_facts in by_company.values():
@@ -238,7 +257,9 @@ class ResearchWorkflow:
                 key=lambda x: x.fiscal_year,
             )
             if "growth" in q_lower and len(revenues) >= 2:
-                traces.append(calc_revenue_growth_pct(revenues[0], revenues[-1]))
+                prev_rev, curr_rev = revenues[-2], revenues[-1]
+                if prev_rev.fiscal_year != curr_rev.fiscal_year:
+                    traces.append(calc_revenue_growth_pct(prev_rev, curr_rev))
 
             if "margin" in q_lower:
                 op_profits = {
@@ -246,7 +267,7 @@ class ResearchWorkflow:
                     for f in company_facts
                     if f.metric.lower() in ("operating_profit", "operating profit")
                 }
-                for rev in revenues:
+                for rev in revenues[-3:]:
                     if rev.fiscal_year in op_profits:
                         traces.append(
                             calc_margin_pct(
