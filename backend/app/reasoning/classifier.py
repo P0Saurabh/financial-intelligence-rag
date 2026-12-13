@@ -5,10 +5,97 @@ Fast, deterministic, zero-cost, and inspectable before calling any LLM.
 
 from __future__ import annotations
 
+import difflib
 import re
 from dataclasses import dataclass, field
 
 from app.schemas.documents import QueryIntent
+
+# Domain vocabulary for lightweight, deterministic spell-correction (zero LLM latency)
+_FINANCE_VOCAB: tuple[str, ...] = (
+    "revenue",
+    "revenues",
+    "profit",
+    "operating",
+    "margin",
+    "margins",
+    "growth",
+    "debt",
+    "equity",
+    "income",
+    "expenses",
+    "cash",
+    "company",
+    "companies",
+    "compare",
+    "comparison",
+    "highest",
+    "lowest",
+    "largest",
+    "best",
+    "worst",
+    "consolidated",
+    "standalone",
+    "financial",
+    "report",
+    "annual",
+    "quarter",
+    "fiscal",
+    "year",
+    "years",
+    "ratio",
+    "difference",
+    "change",
+    "trend",
+    "explain",
+    "total",
+    "dividend",
+    "shareholders",
+    "wipro",
+    "infosys",
+    "crore",
+    "crores",
+    "million",
+    "millions",
+    "billion",
+    "which",
+    "what",
+    "between",
+    "across",
+    "average",
+    "balance",
+    "sheet",
+    "statement",
+    "assets",
+)
+
+_TOKEN_WORD_RE = re.compile(r"[A-Za-z]+")
+
+
+def normalize_query_text(question: str) -> str:
+    """Fix common spelling typos in financial queries before retrieval/classification.
+
+    Preserves numbers, tickers (<=3 uppercase chars), FY labels, and punctuation.
+    """
+    vocab_set = set(_FINANCE_VOCAB)
+
+    def _fix(match: re.Match[str]) -> str:
+        word = match.group(0)
+        low = word.lower()
+        # Keep short tokens, acronyms (TCS, FY, INR, USD), and known exact words
+        if len(low) <= 3 or low in vocab_set or (word.isupper() and len(word) <= 5):
+            return word
+        if low.startswith("fy") and any(ch.isdigit() for ch in low):
+            return word
+        hits = difflib.get_close_matches(low, _FINANCE_VOCAB, n=1, cutoff=0.72)
+        if not hits:
+            return word
+        corrected = hits[0]
+        if word[0].isupper():
+            return corrected.capitalize()
+        return corrected
+
+    return _TOKEN_WORD_RE.sub(_fix, question.strip())
 
 _KNOWN_COMPANIES: dict[str, str] = {
     "tcs": "TCS",
@@ -79,10 +166,11 @@ def classify_and_plan(
     max_subqueries: int = 4,
 ) -> QueryAnalysis:
     """Classify user intent, extract filters, and build bounded subqueries."""
-    q_lower = question.lower()
+    cleaned_question = normalize_query_text(question)
+    q_lower = cleaned_question.lower()
 
     # Detect out-of-scope investment advice first
-    if _ADVICE_RE.search(question):
+    if _ADVICE_RE.search(cleaned_question):
         return QueryAnalysis(intent=QueryIntent.UNSUPPORTED, subqueries=[])
 
     # Companies
@@ -107,13 +195,13 @@ def classify_and_plan(
             metrics.append(canonical)
 
     # Intent
-    if _COMPARE_RE.search(question) or len(companies) >= 2:
+    if _COMPARE_RE.search(cleaned_question) or len(companies) >= 2:
         intent = QueryIntent.COMPARISON
-    elif _CALC_RE.search(question):
+    elif _CALC_RE.search(cleaned_question):
         intent = QueryIntent.CALCULATION
-    elif _TREND_RE.search(question) or len(years) >= 2:
+    elif _TREND_RE.search(cleaned_question) or len(years) >= 2:
         intent = QueryIntent.TREND
-    elif _EXPLAIN_RE.search(question):
+    elif _EXPLAIN_RE.search(cleaned_question):
         intent = QueryIntent.EXPLANATORY
     else:
         intent = QueryIntent.FACTUAL
@@ -129,7 +217,7 @@ def classify_and_plan(
         for yr in years:
             subqueries.append(f"{companies[0]} {metrics[0]} {yr}")
     else:
-        subqueries.append(question.strip())
+        subqueries.append(cleaned_question)
 
     return QueryAnalysis(
         intent=intent,

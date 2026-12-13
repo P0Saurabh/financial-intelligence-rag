@@ -67,3 +67,16 @@ def test_fact_extractor_extracts_labeled_metrics_with_provenance():
 
 def test_langgraph_availability_returns_bool():
     assert isinstance(is_langgraph_available(), bool)
+
+
+def test_query_typo_and_grammar_normalization():
+    from app.reasoning.classifier import classify_and_plan, normalize_query_text
+
+    fixed = normalize_query_text("best reven of which comapny in FY2026?")
+    assert "revenue" in fixed.lower()
+    assert "company" in fixed.lower()
+    assert "FY2026" in fixed
+
+    analysis = classify_and_plan("best reven of which comapny")
+    assert analysis.intent.value == "comparison"
+    assert "revenue" in analysis.metrics
