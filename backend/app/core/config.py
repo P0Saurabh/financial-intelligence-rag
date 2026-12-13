@@ -66,6 +66,8 @@ class Settings(BaseSettings):
         default="www.sec.gov,www.tcs.com,www.infosys.com,www.wipro.com"
     )
     enable_admin_endpoints: bool = True
+    omnifex_api_key: str = ""  # Empty = open local dev; set in env for protected deploy
+    rate_limit_per_minute: int = 60
 
     @property
     def allowed_domains_set(self) -> set[str]:
