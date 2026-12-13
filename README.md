@@ -24,6 +24,10 @@ A **local-first, zero-cost (₹0 paid APIs)** financial research workstation tha
 
 ## Architecture
 
+![Omnifex AI System Architecture](docs/assets/omnifex_architecture.jpg)
+
+![Omnifex AI Pipeline Evolution and Measured Recall@5 Benchmark](docs/assets/omnifex_pipeline_evolution.jpg)
+
 ```mermaid
 flowchart TD
     A["Official Filings (PDF & Excel)"] --> B["Validate (Magic Bytes, Size, SHA-256, SSRF)"]

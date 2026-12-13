@@ -6,6 +6,8 @@ This document outlines the technical architecture, module responsibilities, API 
 
 ## 1. End-to-End System Diagram
 
+![Omnifex AI System Architecture](assets/omnifex_architecture.jpg)
+
 ```mermaid
 flowchart TD
     A["Official PDFs & Benchmark Corpus"] --> B["Validate & Ingest"]

@@ -45,6 +45,8 @@ All four system versions (**V1, V2, V3, V4**) must be evaluated under controlled
 
 ## 3. Version Results Table (Live Tracking)
 
+![Omnifex AI Pipeline Evolution and Measured Recall@5 Benchmark](assets/omnifex_pipeline_evolution.jpg)
+
 **First real run — Track: `financebench_extracted_pages`** (`150` real FinanceBench questions, `84` SEC filings, `189` extracted evidence pages, `bm25_extractive_no_llm`, no dense embeddings or cross-encoder loaded yet):
 
 | Version | Description | Recall@5 | Precision@5 | MRR | nDCG@5 | p95 Latency |
