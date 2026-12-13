@@ -76,8 +76,10 @@ All choices remain **config-driven via `.env`**, so upgrading hardware later req
 
 ## 6. Remaining Phase 0 Action Items (Before Building V1)
 
-- [ ] Install **Ollama** and run a quick smoke test with `qwen2.5:3b` (record RAM & tokens/sec).
-- [ ] Download 1 sample annual report each from TCS, Infosys, and Wipro into `data/raw/` and log SHA-256 checksums.
-- [ ] Inspect 10–15 `FinanceBench` examples and verify PDF/page/evidence mapping.
-- [ ] Inspect table extraction quality on real pages (PyMuPDF vs. Docling) and decide if Tesseract OCR is needed.
-- [ ] Verify whether `nvidia-smi` / CUDA works inside the Python venv or stick to CPU-only for now.
+- [x] Download **FinanceBench** open sample (`150` questions, `929,848` bytes) to `data/raw/financebench/financebench_open_source.jsonl` (gitignored).
+  - SHA-256: `a5a2aa673e573e55675fc3c0f9aa38c1cf59d2abc91edb077534f71f10a71877`
+  - Companies: `32` unique (top 5: PepsiCo 11, Amcor 9, Johnson & Johnson 9, 3M 8, AMD 8)
+  - Question types: `50` `metrics-generated`, `50` `domain-relevant`, `50` `novel-generated`
+- [ ] Install **Ollama** manually (`winget` not present on this machine): https://ollama.com/download/windows → then run `ollama pull qwen2.5:3b` (close heavy apps first; ~2.85 GB free RAM observed).
+- [ ] Download 1 sample annual report each from TCS, Infosys, and Wipro into `data/raw/` and run `python scripts/checksum_manifest.py`.
+- [ ] Install optional `[parsing,rag]` extras when ready (deferred to stronger hardware / RTX 5050 laptop or Colab GPU).
