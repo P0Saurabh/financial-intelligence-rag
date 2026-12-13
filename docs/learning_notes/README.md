@@ -22,5 +22,5 @@ After every major milestone (Days 1–15), add a concise learning note here so t
 - [03_v2_hybrid_retrieval.md](03_v2_hybrid_retrieval.md) — BM25, RRF, metadata filters, reranking *(Done)*
 - [04_v3_financial_reasoning.md](04_v3_financial_reasoning.md) — Table-aware chunks, decomposition, `Decimal` calculators *(Done)*
 - [05_v4_langgraph_agent.md](05_v4_langgraph_agent.md) — Bounded state, retries, verification, abstention *(Done)*
-- [06_api_ui_and_docker.md](06_api_ui_and_docker.md) — FastAPI, Next.js, CI, Docker Compose *(Done)*
-- `07_final_eval_and_ablations.md` — Held-out results, failure analysis, limitations *(After evaluation)*
+- [06_api_ui_and_docker.md](06_api_ui_and_docker.md) — FastAPI, Next.js, Docker Compose *(Done)*
+- [07_final_eval_and_ablations.md](07_final_eval_and_ablations.md) — Real eval findings, bug fixes & next ablations *(Done)*
