@@ -8,9 +8,9 @@
 
 | Source | Type | Role in Project | URL |
 |---|---|---|---|
-| **TCS Investor Relations** | Official Annual Reports (English PDFs) | Primary MVP corpus (3 completed fiscal years) | Verify official URL in Phase 0 |
-| **Infosys Investor Relations** | Official Annual Reports (English PDFs) | Primary MVP corpus (3 completed fiscal years) | Verify official URL in Phase 0 |
-| **Wipro Investor Relations** | Official Annual Reports (English PDFs) | Primary MVP corpus (3 completed fiscal years) | Verify official URL in Phase 0 |
+| **TCS Investor Relations** | Official Annual Reports (English PDFs) | Primary MVP corpus (3 completed fiscal years) | https://www.tcs.com/investor-relations/financial-statements |
+| **Infosys Investor Relations** | Official Annual Reports (English PDFs) | Primary MVP corpus (3 completed fiscal years) | https://www.infosys.com/investors/reports-filings/quarterly-results-and-annual-reports.html |
+| **Wipro Investor Relations** | Official Annual Reports (English PDFs) | Primary MVP corpus (3 completed fiscal years) | https://www.wipro.com/investors/annual-reports/ |
 | **FinanceBench** | Public QA benchmark (150-question sample + PDF evidence) | Primary candidate for held-out RAG evaluation | https://github.com/patronus-ai/financebench |
 | **T2-RAGBench** | Hybrid text & table QA benchmark | Candidate large-scale hybrid evaluation (verify license/access) | https://huggingface.co/datasets/G4KMU/t2-ragbench |
 | **FinQA** | Financial numerical reasoning & programs | Secondary candidate for calculation/program verification | https://github.com/czyssrs/FinQA |
@@ -55,14 +55,14 @@ Every ingested PDF must store:
 
 | Source | Link Verified? | License Checked? | Sample Downloaded? | Notes / Blockers |
 |---|---|---|---|---|
-| TCS Annual Reports (3 FYs) | Pending | Pending | Pending | Verify exact FY range & consolidated basis |
-| Infosys Annual Reports (3 FYs) | Pending | Pending | Pending | Verify exact FY range & consolidated basis |
-| Wipro Annual Reports (3 FYs) | Pending | Pending | Pending | Verify exact FY range & consolidated basis |
-| FinanceBench | Pending | Pending | Pending | Inspect 10–15 examples & PDF mapping |
-| T2-RAGBench | Pending | Pending | Pending | Inspect access & license |
-| FinQA | Pending | Pending | Pending | Verify train/dev/test splits |
-| TAT-QA | Pending | Pending | Pending | Verify train/dev/test splits |
-| SEC EDGAR | Pending | Pending | Pending | Optional US reference |
+| TCS Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official financial statements page verified |
+| Infosys Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official annual reports page verified |
+| Wipro Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official annual reports page verified |
+| FinanceBench | Yes | Yes (150-Q sample non-commercial) | Pending | **Primary benchmark**; full 10k+ is commercial |
+| T2-RAGBench | Yes | Yes (`CC-BY-4.0`) | Pending | Optional larger hybrid QA expansion |
+| FinQA | Yes | Yes (`MIT` code) | Pending | **Secondary numerical dataset** |
+| TAT-QA | Yes | Yes (`MIT` code, `CC-BY-4.0` data) | Pending | Alternative hybrid text+table QA |
+| SEC EDGAR | Yes | Public US filings | Optional | US reference corpus / stretch |
 
 ---
 

@@ -121,6 +121,7 @@ financial-intelligence/
 
 ## Documentation Index
 
+- [Phase 0 Feasibility Report (Hardware, Licenses & Laptop Profile)](docs/phase0_report.md)
 - [Scope & Positioning (General vs. Specific, Problem Statement)](docs/scope_and_positioning.md)
 - [Project Plan & 15-Day Roadmap](docs/project_plan.md)
 - [Architecture Specification](docs/architecture.md)
@@ -145,4 +146,5 @@ financial-intelligence/
 
 - [x] Specification reviewed (`Financial_Intelligence_RAG_Project.md`)
 - [x] Repository initialized with complete initial documentation and planning docs
-- [ ] **Next: Phase 0** — Hardware check, dataset/license verification, sample PDF parsing, local model smoke test
+- [x] **Phase 0 (part 1)** — Hardware snapshot, runtime check, dataset/license verification, lightweight laptop profile
+- [ ] **Phase 0 (part 2)** — Install Ollama (`qwen2.5:3b` smoke test), download 3 sample PDFs + FinanceBench slice, verify parsing/OCR need
