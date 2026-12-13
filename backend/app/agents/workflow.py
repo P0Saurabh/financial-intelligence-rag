@@ -1,0 +1,304 @@
+"""Bounded Financial Research Workflow (V1–V4).
+
+Implements the exact state flow from `docs/architecture.md`:
+  classify -> plan -> retrieve -> rerank -> extract_facts -> calculate -> compose -> verify -> finalize/abstain
+
+Runs deterministically without requiring heavy ML packages, and optionally
+plugs into Ollama when `use_llm=True` and the local daemon is reachable.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from dataclasses import dataclass, field
+
+from app.calculators.financial import calc_margin_pct, calc_revenue_growth_pct
+from app.ingestion.store import MetadataStore
+from app.llm.ollama import OllamaClient
+from app.reasoning.classifier import classify_and_plan
+from app.reranking.reranker import LightweightReranker
+from app.retrieval.bm25 import BM25Retriever
+from app.retrieval.fusion import reciprocal_rank_fusion
+from app.schemas.documents import (
+    CalculationTrace,
+    ChunkEvidence,
+    FinancialFact,
+    QueryIntent,
+    RagVersion,
+    ResearchQueryRequest,
+    ResearchQueryResponse,
+    VerificationFinding,
+    VerificationLabel,
+)
+from app.verification.verifier import verify_citations
+
+
+@dataclass
+class ResearchState:
+    question: str
+    version: RagVersion
+    intent: QueryIntent = QueryIntent.FACTUAL
+    companies: list[str] = field(default_factory=list)
+    fiscal_years: list[str] = field(default_factory=list)
+    metrics: list[str] = field(default_factory=list)
+    subqueries: list[str] = field(default_factory=list)
+    citations: list[ChunkEvidence] = field(default_factory=list)
+    facts: list[FinancialFact] = field(default_factory=list)
+    calculations: list[CalculationTrace] = field(default_factory=list)
+    answer: str = ""
+    verification_label: VerificationLabel = VerificationLabel.INSUFFICIENT
+    verification_findings: list[VerificationFinding] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    retry_count: int = 0
+    abstained: bool = False
+
+
+class ResearchWorkflow:
+    """Configurable V1–V4 runner sharing the same corpus and provenance store."""
+
+    def __init__(
+        self,
+        store: MetadataStore,
+        max_retries: int = 2,
+        max_subqueries: int = 4,
+        ollama_client: OllamaClient | None = None,
+    ) -> None:
+        self.store = store
+        self.max_retries = max_retries
+        self.max_subqueries = max_subqueries
+        self.reranker = LightweightReranker()
+        self.ollama = ollama_client
+
+    def run(self, request: ResearchQueryRequest) -> ResearchQueryResponse:
+        start = time.perf_counter()
+        research_id = f"res_{uuid.uuid4().hex[:12]}"
+
+        # 1. Classify & Plan
+        analysis = classify_and_plan(
+            question=request.question,
+            explicit_companies=request.companies,
+            explicit_years=request.fiscal_years,
+            max_subqueries=self.max_subqueries,
+        )
+        state = ResearchState(
+            question=request.question,
+            version=request.version,
+            intent=analysis.intent,
+            companies=analysis.companies,
+            fiscal_years=analysis.fiscal_years,
+            metrics=analysis.metrics,
+            subqueries=analysis.subqueries,
+        )
+
+        # Hard abstain on out-of-scope investment advice
+        if state.intent == QueryIntent.UNSUPPORTED:
+            state.abstained = True
+            state.verification_label = VerificationLabel.INSUFFICIENT
+            state.answer = (
+                "I cannot provide personalized investment recommendations, stock picks, "
+                "or buy/sell advice. I can only retrieve, compare, and calculate facts "
+                "from indexed corporate filings."
+            )
+            state.verification_findings = [
+                VerificationFinding(
+                    claim="scope_check",
+                    label=VerificationLabel.INSUFFICIENT,
+                    reason="Query asks for investment advice (out of scope).",
+                )
+            ]
+            return self._build_response(research_id, state, start)
+
+        # 2. Retrieve (+ bounded retry for V4 when initial strict filter returns nothing)
+        all_chunks = self.store.list_chunks()
+        retriever = BM25Retriever(all_chunks)
+        valid_ids = {c.evidence_id for c in all_chunks}
+
+        attempt = 0
+        while True:
+            ranked_lists: list[list[ChunkEvidence]] = []
+            use_companies = state.companies if attempt == 0 else (state.companies or None)
+            use_years = state.fiscal_years if attempt == 0 else None
+
+            for sq in state.subqueries:
+                hits = retriever.search(
+                    query=sq,
+                    top_k=max(request.top_k * 2, 10),
+                    companies=use_companies,
+                    fiscal_years=use_years,
+                    reporting_basis=request.reporting_basis,
+                )
+                ranked_lists.append(hits)
+
+            if state.version == RagVersion.V1:
+                candidates = ranked_lists[0][: request.top_k] if ranked_lists else []
+            else:
+                fused = reciprocal_rank_fusion(ranked_lists, top_k=max(request.top_k * 2, 10))
+                candidates = self.reranker.rerank(state.question, fused, top_k=request.top_k)
+
+            state.citations = candidates
+
+            # Only V4 runs bounded iterative retry when evidence is empty
+            if (
+                state.version == RagVersion.V4
+                and not state.citations
+                and attempt < self.max_retries
+                and (use_years is not None)
+            ):
+                attempt += 1
+                state.retry_count = attempt
+                state.warnings.append(
+                    f"Retry {attempt}: no evidence matched strict fiscal-year filter; broadened search across available years."
+                )
+                continue
+            break
+
+        # 3. Structured facts & Decimal calculations (V3 & V4)
+        if state.version in (RagVersion.V3, RagVersion.V4):
+            state.facts = self.store.query_facts(
+                companies=state.companies or None,
+                fiscal_years=state.fiscal_years or None,
+                reporting_basis=request.reporting_basis,
+            )
+            state.calculations = self._run_relevant_calculations(state.facts, state.question)
+
+        # 4. Compose answer
+        state.answer = self._compose_answer(state, request.use_llm)
+
+        # 5. Verify (V4 runs full programmatic verification & abstention)
+        if state.version == RagVersion.V4:
+            label, findings, verify_warnings = verify_citations(
+                citations=state.citations,
+                requested_companies=state.companies or None,
+                requested_years=state.fiscal_years or None,
+                calculations=state.calculations,
+                valid_evidence_ids=valid_ids,
+            )
+            state.verification_label = label
+            state.verification_findings = findings
+            state.warnings.extend(verify_warnings)
+            if label == VerificationLabel.INSUFFICIENT and not state.citations and not state.calculations:
+                state.abstained = True
+                state.answer = (
+                    "Insufficient verified evidence in the indexed corpus to answer this question."
+                )
+        else:
+            state.verification_label = (
+                VerificationLabel.SUPPORTED
+                if (state.citations or state.calculations)
+                else VerificationLabel.INSUFFICIENT
+            )
+
+        return self._build_response(research_id, state, start)
+
+    @staticmethod
+    def _run_relevant_calculations(
+        facts: list[FinancialFact], question: str
+    ) -> list[CalculationTrace]:
+        q_lower = question.lower()
+        traces: list[CalculationTrace] = []
+        by_company: dict[str, list[FinancialFact]] = {}
+        for fact in facts:
+            by_company.setdefault(fact.company, []).append(fact)
+
+        for company_facts in by_company.values():
+            revenues = sorted(
+                [f for f in company_facts if f.metric.lower() == "revenue"],
+                key=lambda x: x.fiscal_year,
+            )
+            if "growth" in q_lower and len(revenues) >= 2:
+                traces.append(calc_revenue_growth_pct(revenues[0], revenues[-1]))
+
+            if "margin" in q_lower:
+                op_profits = {
+                    f.fiscal_year: f
+                    for f in company_facts
+                    if f.metric.lower() in ("operating_profit", "operating profit")
+                }
+                for rev in revenues:
+                    if rev.fiscal_year in op_profits:
+                        traces.append(
+                            calc_margin_pct(
+                                op_profits[rev.fiscal_year], rev, label="operating_margin_pct"
+                            )
+                        )
+        return traces
+
+    def _compose_answer(self, state: ResearchState, use_llm: bool) -> str:
+        if use_llm and self.ollama and state.citations:
+            context = "\n\n".join(
+                f"[{c.evidence_id}] ({c.company}, {c.fiscal_year}, PDF p.{c.pdf_page_index})\n{c.text}"
+                for c in state.citations[:5]
+            )
+            calc_text = "\n".join(
+                f"- {t.formula_name}: {t.result} {t.unit}"
+                for t in state.calculations
+                if t.result is not None
+            )
+            prompt = (
+                "Answer ONLY using the provided evidence and verified calculations. "
+                "Cite evidence_id in brackets. If evidence is missing, say so.\n\n"
+                f"Evidence:\n{context}\n\n"
+                f"Verified Calculations:\n{calc_text or 'None'}\n\n"
+                f"Question: {state.question}"
+            )
+            try:
+                return self.ollama.generate(prompt=prompt)
+            except RuntimeError as exc:
+                state.warnings.append(f"LLM unavailable; fell back to extractive summary ({exc}).")
+
+        if not state.citations and not state.calculations:
+            return "No matching evidence found in the indexed documents."
+
+        lines: list[str] = []
+        if state.calculations:
+            lines.append("Verified calculations:")
+            for calc in state.calculations:
+                if calc.error:
+                    lines.append(f"- {calc.formula_name}: noncomparable ({calc.error})")
+                else:
+                    ops = ", ".join(op.evidence_id for op in calc.operands)
+                    lines.append(
+                        f"- {calc.formula_name}: {calc.result} {calc.unit} "
+                        f"[{calc.expression}; sources: {ops}]"
+                    )
+        if state.citations:
+            lines.append("Top retrieved evidence:")
+            for chunk in state.citations[:3]:
+                snippet = chunk.text.replace("\n", " ")[:220]
+                page_info = f"PDF p.{chunk.pdf_page_index}"
+                if chunk.printed_page:
+                    page_info += f" (printed p.{chunk.printed_page})"
+                lines.append(
+                    f"- [{chunk.evidence_id}] {chunk.company} {chunk.fiscal_year} "
+                    f"({chunk.reporting_basis.value}, {page_info}): {snippet}"
+                )
+        return "\n".join(lines)
+
+    def _build_response(
+        self, research_id: str, state: ResearchState, start_perf: float
+    ) -> ResearchQueryResponse:
+        elapsed_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)
+        resp = ResearchQueryResponse(
+            research_id=research_id,
+            version=state.version,
+            question=state.question,
+            intent=state.intent,
+            subqueries=state.subqueries,
+            answer=state.answer,
+            verification_label=state.verification_label,
+            verification_findings=state.verification_findings,
+            citations=state.citations,
+            calculations=state.calculations,
+            retry_count=state.retry_count,
+            abstained=state.abstained,
+            warnings=state.warnings,
+            latency_ms=elapsed_ms,
+        )
+        self.store.save_research_run(
+            research_id=research_id,
+            version=state.version.value,
+            question=state.question,
+            response_dict=resp.model_dump(mode="json"),
+        )
+        return resp

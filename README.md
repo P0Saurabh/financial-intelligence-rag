@@ -147,4 +147,5 @@ financial-intelligence/
 - [x] Specification reviewed (`Financial_Intelligence_RAG_Project.md`)
 - [x] Repository initialized with complete initial documentation and planning docs
 - [x] **Phase 0 (part 1)** — Hardware snapshot, runtime check, dataset/license verification, lightweight laptop profile
-- [ ] **Phase 0 (part 2)** — Install Ollama (`qwen2.5:3b` smoke test), download 3 sample PDFs + FinanceBench slice, verify parsing/OCR need
+- [x] **Core Backend, V1–V4 Workflow, Eval Harness, API, CI & Tests** — 14/14 offline unit, security, calculator, workflow & API tests passing (`pytest`)
+- [ ] **Next (requires manual downloads/installs)** — Install Ollama (`qwen2.5:3b` smoke test), download 3 sample annual reports + FinanceBench slice into `data/raw/`, run real PDF parsing (`pymupdf`/`docling`) and lock genuine V1–V4 benchmark metrics
