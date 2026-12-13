@@ -1,0 +1,83 @@
+/* ==========================================================================
+   Omnifex AI Design System — 3-Layer Token Architecture
+   Layer 1: Primitive  ->  Layer 2: Semantic  ->  Layer 3: Component
+   Aesthetic: Institutional financial workstation (warm paper + emerald ink)
+   ========================================================================== */
+
+:root {
+  /* --- Layer 1: Primitive Tokens --- */
+  --p-stone-0: #ffffff;
+  --p-stone-50: #faf9f7;
+  --p-stone-100: #f3f1ed;
+  --p-stone-200: #e4e2dc;
+  --p-stone-300: #d1cec5;
+  --p-stone-500: #6b6962;
+  --p-stone-700: #3d3c37;
+  --p-stone-900: #171715;
+
+  --p-emerald-50: #edf6f1;
+  --p-emerald-200: #b7dec9;
+  --p-emerald-700: #0f5132;
+  --p-emerald-800: #0b3d25;
+
+  --p-amber-50: #fdf6e7;
+  --p-amber-200: #edd49b;
+  --p-amber-800: #7c5206;
+
+  --p-crimson-50: #fdf0f1;
+  --p-crimson-200: #edc2c6;
+  --p-crimson-700: #9b1c2c;
+
+  --p-radius-sm: 6px;
+  --p-radius-md: 8px;
+  --p-radius-lg: 12px;
+
+  --p-space-1: 4px;
+  --p-space-2: 8px;
+  --p-space-3: 12px;
+  --p-space-4: 16px;
+  --p-space-5: 20px;
+  --p-space-6: 24px;
+  --p-space-8: 32px;
+
+  --p-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --p-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* --- Layer 2: Semantic Tokens --- */
+  --bg-canvas: var(--p-stone-50);
+  --bg-surface: var(--p-stone-0);
+  --bg-subtle: var(--p-stone-100);
+  --border-hairline: var(--p-stone-200);
+  --border-strong: var(--p-stone-300);
+
+  --text-primary: var(--p-stone-900);
+  --text-secondary: var(--p-stone-700);
+  --text-muted: var(--p-stone-500);
+
+  --brand-primary: var(--p-emerald-700);
+  --brand-primary-hover: var(--p-emerald-800);
+  --brand-soft-bg: var(--p-emerald-50);
+  --brand-soft-border: var(--p-emerald-200);
+
+  --status-ok-bg: var(--p-emerald-50);
+  --status-ok-border: var(--p-emerald-200);
+  --status-ok-text: var(--p-emerald-700);
+
+  --status-warn-bg: var(--p-amber-50);
+  --status-warn-border: var(--p-amber-200);
+  --status-warn-text: var(--p-amber-800);
+
+  --status-err-bg: var(--p-crimson-50);
+  --status-err-border: var(--p-crimson-200);
+  --status-err-text: var(--p-crimson-700);
+
+  /* --- Layer 3: Component Tokens --- */
+  --sidebar-width: 236px;
+  --btn-bg: var(--brand-primary);
+  --btn-bg-hover: var(--brand-primary-hover);
+  --btn-text: var(--p-stone-0);
+  --input-bg: var(--bg-surface);
+  --input-border: var(--border-strong);
+  --input-focus: var(--brand-primary);
+  --card-shadow: 0 1px 2px rgba(23, 23, 21, 0.04);
+}

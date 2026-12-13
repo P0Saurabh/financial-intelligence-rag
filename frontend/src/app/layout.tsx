@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Financial Intelligence RAG",
+  title: "Omnifex AI — Financial Intelligence",
   description:
-    "Evidence-verified, local-first RAG workspace for corporate financial filings.",
+    "Omnifex AI: Evidence-verified financial research workstation for official corporate filings.",
 };
 
 export default function RootLayout({

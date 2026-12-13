@@ -33,6 +33,17 @@ from app.schemas.documents import (
 )
 from app.verification.verifier import verify_citations
 
+OMNIFEX_SYSTEM_PROMPT = (
+    "You are Omnifex AI, an evidence-verified financial research assistant. "
+    "Never refer to yourself as Ollama, Qwen, or any third-party model. "
+    "If asked who you are, say you are Omnifex AI. "
+    "Answer concisely using ONLY the provided corporate-filing evidence and "
+    "verified Decimal calculations. Cite every material figure with its "
+    "[evidence_id] and state units, currency, fiscal year, and reporting basis. "
+    "If evidence is missing or noncomparable, say so directly and do not guess. "
+    "Do not provide personalized investment advice."
+)
+
 
 @dataclass
 class ResearchState:
@@ -74,6 +85,26 @@ class ResearchWorkflow:
         start = time.perf_counter()
         research_id = f"res_{uuid.uuid4().hex[:12]}"
 
+        # Omnifex AI identity check (consistent across extractive & LLM modes)
+        q_norm = request.question.strip().lower()
+        if any(
+            phrase in q_norm
+            for phrase in ("who are you", "what ai are you", "what model are you", "which model")
+        ):
+            state = ResearchState(
+                question=request.question,
+                version=request.version,
+                intent=QueryIntent.FACTUAL,
+                answer=(
+                    "I am Omnifex AI, an evidence-verified financial research assistant "
+                    "designed to retrieve, compare, calculate, and verify facts from "
+                    "official corporate filings with traceable page-level citations and "
+                    "deterministic Decimal arithmetic."
+                ),
+                verification_label=VerificationLabel.SUPPORTED,
+            )
+            return self._build_response(research_id, state, start)
+
         # 1. Classify & Plan
         analysis = classify_and_plan(
             question=request.question,
@@ -96,9 +127,9 @@ class ResearchWorkflow:
             state.abstained = True
             state.verification_label = VerificationLabel.INSUFFICIENT
             state.answer = (
-                "I cannot provide personalized investment recommendations, stock picks, "
-                "or buy/sell advice. I can only retrieve, compare, and calculate facts "
-                "from indexed corporate filings."
+                "Omnifex AI cannot provide personalized investment recommendations, "
+                "stock picks, or buy/sell advice. I can only retrieve, compare, and "
+                "calculate verified facts from indexed corporate filings."
             )
             state.verification_findings = [
                 VerificationFinding(
@@ -180,7 +211,7 @@ class ResearchWorkflow:
             if label == VerificationLabel.INSUFFICIENT and not state.citations and not state.calculations:
                 state.abstained = True
                 state.answer = (
-                    "Insufficient verified evidence in the indexed corpus to answer this question."
+                    "Omnifex AI found insufficient verified evidence in the indexed corpus to answer this question."
                 )
         else:
             state.verification_label = (
@@ -243,9 +274,13 @@ class ResearchWorkflow:
                 f"Question: {state.question}"
             )
             try:
-                return self.ollama.generate(prompt=prompt)
-            except RuntimeError as exc:
-                state.warnings.append(f"LLM unavailable; fell back to extractive summary ({exc}).")
+                return self.ollama.generate(
+                    prompt=prompt, system=OMNIFEX_SYSTEM_PROMPT
+                )
+            except RuntimeError:
+                state.warnings.append(
+                    "Omnifex AI inference engine is currently offline; returned verified extractive evidence instead."
+                )
 
         if not state.citations and not state.calculations:
             return "No matching evidence found in the indexed documents."
