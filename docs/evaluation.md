@@ -45,12 +45,16 @@ All four system versions (**V1, V2, V3, V4**) must be evaluated under controlled
 
 ## 3. Version Results Table (Live Tracking)
 
-| Version | Description | Recall@5 | Numerical Accuracy | Citation Precision | Unsupported Claim Rate | p95 Latency |
+**First real run — Track: `financebench_extracted_pages`** (`150` real FinanceBench questions, `84` SEC filings, `189` extracted evidence pages, `bm25_extractive_no_llm`, no dense embeddings or cross-encoder loaded yet):
+
+| Version | Description | Recall@5 | Precision@5 | MRR | nDCG@5 | p95 Latency |
 |---|---|---|---|---|---|---|
-| **V1** | Plain dense RAG, fixed chunks, local LLM | Pending | Pending | Pending | Pending | Pending |
-| **V2** | LangChain, hybrid (dense + BM25), RRF, filters, reranker | Pending | Pending | Pending | Pending | Pending |
-| **V3** | Financial-aware chunks, table facts, decomposition, `Decimal` tools | Pending | Pending | Pending | Pending | Pending |
-| **V4** | LangGraph bounded agent, iterative retrieval, verification, abstention | Pending | Pending | Pending | Pending | Pending |
+| **V1** | BM25 only (baseline) | **0.6111** | **0.1493** | **0.4264** | **0.4626** | 35.50 ms |
+| **V2** | BM25 + RRF + `LightweightReranker` (lexical overlap fallback) | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 38.52 ms |
+| **V3** | V2 + structured fact & Decimal calc lookup | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 59.79 ms |
+| **V4** | V3 + bounded retry & programmatic verification | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 36.74 ms |
+
+> **Honest diagnostic finding:** The CPU-safe lexical-overlap fallback reranker **hurt** Recall@5 (`0.6111 → 0.5322`) because unweighted token overlap ignores IDF (common words override rare company/metric tokens). Next upgrade on stronger hardware: real cross-encoder reranker (`bge-reranker-base`) + dense embeddings (`bge-m3`). Full-corpus PDF retrieval, numerical accuracy with live LLM generation, citation precision, and abstention metrics remain **Pending**.
 
 ---
 

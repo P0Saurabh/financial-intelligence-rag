@@ -16,11 +16,11 @@ After every major milestone (Days 1–15), add a concise learning note here so t
 
 ## Planned Index
 
-- `00_phase0_feasibility.md` — Hardware check, dataset verification, model smoke test *(Pending)*
-- `01_ingestion_and_parsing.md` — PDF validation, provenance, PyMuPDF/Docling tables *(Pending)*
-- `02_v1_baseline_and_eval.md` — Plain dense RAG & locked eval harness *(Pending)*
-- `03_v2_hybrid_retrieval.md` — LangChain, BM25, RRF, metadata filters, reranking *(Pending)*
-- `04_v3_financial_reasoning.md` — Table-aware chunks, decomposition, `Decimal` calculators *(Pending)*
-- `05_v4_langgraph_agent.md` — Typed state, conditional routing, verification, abstention *(Pending)*
-- `06_api_ui_and_docker.md` — FastAPI, Next.js, Docker Compose *(Pending)*
-- `07_final_eval_and_ablations.md` — Held-out results, failure analysis, limitations *(Pending)*
+- [00_phase0_feasibility.md](00_phase0_feasibility.md) — Hardware check, dataset verification, Ollama smoke test *(Done)*
+- [01_ingestion_and_parsing.md](01_ingestion_and_parsing.md) — PDF validation, provenance, PyMuPDF/Docling tables *(Done)*
+- [02_v1_baseline_and_eval.md](02_v1_baseline_and_eval.md) — Plain baseline & locked eval harness *(Done)*
+- [03_v2_hybrid_retrieval.md](03_v2_hybrid_retrieval.md) — BM25, RRF, metadata filters, reranking *(Done)*
+- [04_v3_financial_reasoning.md](04_v3_financial_reasoning.md) — Table-aware chunks, decomposition, `Decimal` calculators *(Done)*
+- [05_v4_langgraph_agent.md](05_v4_langgraph_agent.md) — Bounded state, retries, verification, abstention *(Done)*
+- [06_api_ui_and_docker.md](06_api_ui_and_docker.md) — FastAPI, Next.js, CI, Docker Compose *(Done)*
+- `07_final_eval_and_ablations.md` — Held-out results, failure analysis, limitations *(After evaluation)*
