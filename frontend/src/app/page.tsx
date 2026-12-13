@@ -6,9 +6,11 @@ import {
   fetchDocuments,
   fetchEvaluationResults,
   fetchHealth,
+  fetchSourceEvidence,
   runCompare,
   runResearchQuery,
   uploadDocument,
+  type ChunkEvidence,
   type CompareResponse,
   type DocumentMetadata,
   type HealthResponse,
@@ -16,6 +18,26 @@ import {
   type ReportingBasis,
   type ResearchQueryResponse,
 } from "@/lib/api";
+
+function highlightText(text: string, query: string) {
+  const terms = query
+    .split(/[^a-zA-Z0-9]+/)
+    .filter((t) => t.length >= 3)
+    .slice(0, 8);
+  if (terms.length === 0) return text;
+  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const regex = new RegExp(`(${escaped.join("|")})`, "gi");
+  const parts = text.split(regex);
+  return parts.map((part, idx) =>
+    regex.test(part) ? (
+      <mark className="hl" key={idx}>
+        {part}
+      </mark>
+    ) : (
+      part
+    )
+  );
+}
 
 type Tab = "query" | "compare" | "documents" | "evaluation";
 
@@ -63,6 +85,21 @@ export default function HomePage() {
     note?: string;
   } | null>(null);
   const [evalError, setEvalError] = useState<string | null>(null);
+
+  // Source modal state
+  const [sourceModal, setSourceModal] = useState<ChunkEvidence | null>(null);
+  const [sourceLoading, setSourceLoading] = useState(false);
+
+  async function openSource(evidenceId: string) {
+    setSourceLoading(true);
+    try {
+      setSourceModal(await fetchSourceEvidence(evidenceId));
+    } catch {
+      setSourceModal(null);
+    } finally {
+      setSourceLoading(false);
+    }
+  }
 
   useEffect(() => {
     fetchHealth()
@@ -335,14 +372,23 @@ export default function HomePage() {
                 ) : (
                   queryResult.citations.map((c) => (
                     <div className="evidence-item" key={c.evidence_id}>
-                      <div className="meta">
-                        <strong>[{c.evidence_id}]</strong> · {c.company} ·{" "}
-                        {c.fiscal_year} · {c.reporting_basis} · PDF p.
-                        {c.pdf_page_index}
-                        {c.printed_page ? ` (printed p.${c.printed_page})` : ""} ·{" "}
-                        {c.currency}/{c.scale_unit}
+                      <div className="meta" style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                        <span>
+                          <strong>[{c.evidence_id}]</strong> · {c.company} ·{" "}
+                          {c.fiscal_year} · {c.reporting_basis} · PDF p.
+                          {c.pdf_page_index}
+                          {c.printed_page ? ` (printed p.${c.printed_page})` : ""} ·{" "}
+                          {c.currency}/{c.scale_unit}
+                        </span>
+                        <button
+                          className="link-btn"
+                          type="button"
+                          onClick={() => openSource(c.evidence_id)}
+                        >
+                          View full source
+                        </button>
                       </div>
-                      <div>{c.text}</div>
+                      <div>{highlightText(c.text.slice(0, 600), queryResult.question)}</div>
                     </div>
                   ))
                 )}
@@ -553,7 +599,22 @@ export default function HomePage() {
               verified benchmark data into <code>data/raw/</code>.
             </div>
           ) : (
-            <div style={{ overflowX: "auto", marginTop: 12 }}>
+            <div style={{ marginTop: 12 }}>
+              <h3 style={{ marginBottom: 10 }}>Recall@5 by Run (Real Measured Data)</h3>
+              {evalData.results.map((r, i) => {
+                const recall = Number(r.recall_at_5 ?? 0);
+                const pct = Math.max(0, Math.min(100, recall * 100));
+                return (
+                  <div className="chart-row" key={`bar-${i}`}>
+                    <span>{String(r.version ?? "-")} ({String(r.run_id ?? "").slice(-7)})</span>
+                    <div className="chart-track">
+                      <div className="chart-bar" style={{ width: `${pct}%` }} />
+                    </div>
+                    <span>{recall.toFixed(4)}</span>
+                  </div>
+                );
+              })}
+              <div style={{ overflowX: "auto", marginTop: 14 }}>
               <table>
                 <thead>
                   <tr>
@@ -580,8 +641,41 @@ export default function HomePage() {
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           )}
+        </div>
+      )}
+
+      {(sourceModal || sourceLoading) && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setSourceModal(null)}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+              <h3 style={{ margin: 0 }}>
+                {sourceLoading ? "Loading source..." : `Source: ${sourceModal?.evidence_id}`}
+              </h3>
+              <button className="danger" type="button" onClick={() => setSourceModal(null)}>
+                Close
+              </button>
+            </div>
+            {sourceModal && (
+              <>
+                <p className="meta">
+                  {sourceModal.company} · {sourceModal.fiscal_year} ·{" "}
+                  {sourceModal.reporting_basis} · PDF p.{sourceModal.pdf_page_index}
+                  {sourceModal.printed_page
+                    ? ` (printed p.${sourceModal.printed_page})`
+                    : ""} · {sourceModal.currency}/{sourceModal.scale_unit}
+                </p>
+                <div className="pre">{sourceModal.text}</div>
+              </>
+            )}
+          </div>
         </div>
       )}
     </div>

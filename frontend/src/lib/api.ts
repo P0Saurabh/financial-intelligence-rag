@@ -175,3 +175,14 @@ export async function fetchEvaluationResults(): Promise<{
   if (!res.ok) throw new Error(`Failed to fetch eval results (${res.status})`);
   return res.json();
 }
+
+export async function fetchSourceEvidence(
+  evidenceId: string
+): Promise<ChunkEvidence> {
+  const res = await fetch(
+    `${API_BASE}/api/sources/${encodeURIComponent(evidenceId)}`,
+    { cache: "no-store" }
+  );
+  if (!res.ok) throw new Error(`Failed to load source (${res.status})`);
+  return res.json();
+}
