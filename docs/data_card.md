@@ -55,10 +55,10 @@ Every ingested PDF must store:
 
 | Source | Link Verified? | License Checked? | Sample Downloaded? | Notes / Blockers |
 |---|---|---|---|---|
-| TCS Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official financial statements page verified |
+| TCS Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | **FY2026 ingested** (`360` pp, `5,889` chunks, `36` facts, `0` low-q pp) + `Q2FY27` Excel datasheet | `INR crore`; add FY24/FY25 for multi-year YoY/CAGR |
 | Infosys Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official annual reports page verified |
-| Wipro Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official annual reports page verified |
-| FinanceBench | Yes | Yes (150-Q sample non-commercial) | Pending | **Primary benchmark**; full 10k+ is commercial |
+| Wipro Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | **FY2026 ingested** (`548` pp, `8,415` chunks, `47` facts, `2` cover low-q pp) | `INR million` (normalized vs TCS `crore`); add FY24/FY25 |
+| FinanceBench | Yes | Yes (150-Q sample non-commercial) | **Yes (`150` Qs / `84` docs / `189` pp ingested)** | **Primary benchmark**; full 10k+ is commercial |
 | T2-RAGBench | Yes | Yes (`CC-BY-4.0`) | Pending | Optional larger hybrid QA expansion |
 | FinQA | Yes | Yes (`MIT` code) | Pending | **Secondary numerical dataset** |
 | TAT-QA | Yes | Yes (`MIT` code, `CC-BY-4.0` data) | Pending | Alternative hybrid text+table QA |
