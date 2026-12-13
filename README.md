@@ -94,9 +94,12 @@ npm run dev
 |---|---|
 | [Scope & Positioning](docs/scope_and_positioning.md) | What exact thing this is, general vs. specific, problem statement |
 | [Architecture Specification](docs/architecture.md) | End-to-end system design, modules, API endpoints, guardrails |
+| [Architecture Decision Records (ADRs)](docs/adr.md) | Why we made each core design choice & tradeoffs considered |
+| [API Reference](docs/api_reference.md) | Full REST contract, headers, error codes, and PowerShell examples |
 | [Data Card](docs/data_card.md) | Verified sources, licenses, ingestion status, split & leakage rules |
 | [Evaluation & Benchmarks](docs/evaluation.md) | Fair protocol, metrics, real `FinanceBench` before/after results |
 | [Security & Safety Grade Card](docs/security.md) | Implemented controls, OWASP headers, auth, rate limiting, checklist |
+| [Troubleshooting Runbook](docs/troubleshooting.md) | Real Windows setup issues and verified fixes |
 | [Phase 0 Feasibility Report](docs/phase0_report.md) | Hardware snapshots, tool checks, live Ollama smoke test |
 | [Project Plan](docs/project_plan.md) | Phase 0 + 15-day roadmap + acceptance criteria |
 | [Learning Notes (`00`–`07`)](docs/learning_notes/README.md) | Deep-dive engineering notes, interview Q&A, and hands-on exercises |
