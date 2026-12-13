@@ -41,15 +41,18 @@ def parse_pdf_file(pdf_path: Path) -> tuple[list[ParsedPage], str]:
     Returns (pages, parser_version). Raises RuntimeError if PyMuPDF is missing.
     """
     try:
-        import fitz  # type: ignore[import-not-found]
-    except ImportError as exc:
-        raise RuntimeError(
-            "PyMuPDF is not installed. Install optional extras: pip install -e '.[parsing]'"
-        ) from exc
+        import pymupdf  # type: ignore[import-not-found]
+    except ImportError:
+        try:
+            import fitz as pymupdf  # type: ignore[import-not-found]
+        except ImportError as exc:
+            raise RuntimeError(
+                "PyMuPDF is not installed. Install optional extras: pip install pymupdf"
+            ) from exc
 
     pages: list[ParsedPage] = []
-    with fitz.open(str(pdf_path)) as doc:
-        version = f"pymupdf-{getattr(fitz, '__version__', 'unknown')}"
+    with pymupdf.open(str(pdf_path)) as doc:
+        version = f"pymupdf-{getattr(pymupdf, '__version__', 'unknown')}"
         for idx, page in enumerate(doc):
             text = (page.get_text("text") or "").strip()
             low_quality = len(text) < _MIN_MEANINGFUL_CHARS
