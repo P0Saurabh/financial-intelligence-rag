@@ -1,0 +1,92 @@
+# Evaluation & Benchmark Plan
+
+> **Rule:** Zero invented metrics. Set improvement targets **after** measuring the V1 baseline on real data, never before.
+
+---
+
+## 1. Fair Comparison Protocol
+
+All four system versions (**V1, V2, V3, V4**) must be evaluated under controlled, comparable conditions:
+- Same indexed document corpus
+- Same held-out evaluation questions
+- Same local generation model (same quantization/settings)
+- Comparable retrieval / token budgets
+- Random seeds logged where applicable
+
+---
+
+## 2. Metrics Tracked
+
+### Retrieval Metrics (Full-Corpus Track)
+- **Recall@K** (`K = 5, 10`) — Did the right page/chunk appear in top-K?
+- **Precision@K** — How much of top-K is actually relevant?
+- **MRR** (Mean Reciprocal Rank) — How high is the first relevant evidence item?
+- **nDCG@K** — Ranking quality when graded relevance labels are available.
+
+### Answer & Reasoning Metrics
+- **Exact Match (EM)** — Where exact normalized string/number comparison applies.
+- **Numerical Accuracy** — Within predefined tolerance after explicit unit/scale normalization.
+- **Qualitative Correctness** — Graded rubric on a human-reviewed subset.
+
+### Grounding, Verification & Abstention Metrics
+- **Citation Precision** — Fraction of cited pages/chunks that actually support the claim.
+- **Citation Coverage** — Fraction of material claims that carry a valid citation or calc trace.
+- **Unsupported Claim Rate** — Claims lacking verified evidence (lower is better).
+- **Abstention Precision & Recall** — Measured on an explicit unanswerable / noncomparable subset.
+
+### System & Cost Metrics
+- **Latency** — p50 and p95 end-to-end query latency (seconds).
+- **Indexing Time** — Seconds/minutes per PDF.
+- **Memory Footprint** — Peak RAM / VRAM (GB).
+- **Token Usage** — Prompt + completion tokens per query.
+- **Monetary Cost** — Target: **₹0.00** (zero paid services).
+
+---
+
+## 3. Version Results Table (Live Tracking)
+
+| Version | Description | Recall@5 | Numerical Accuracy | Citation Precision | Unsupported Claim Rate | p95 Latency |
+|---|---|---|---|---|---|---|
+| **V1** | Plain dense RAG, fixed chunks, local LLM | Pending | Pending | Pending | Pending | Pending |
+| **V2** | LangChain, hybrid (dense + BM25), RRF, filters, reranker | Pending | Pending | Pending | Pending | Pending |
+| **V3** | Financial-aware chunks, table facts, decomposition, `Decimal` tools | Pending | Pending | Pending | Pending | Pending |
+| **V4** | LangGraph bounded agent, iterative retrieval, verification, abstention | Pending | Pending | Pending | Pending | Pending |
+
+---
+
+## 4. Planned Ablations
+
+Run ablations one toggle at a time to verify what actually helps (more complex ≠ automatically better):
+1. Dense-only vs. BM25-only vs. Hybrid (RRF)
+2. With vs. without cross-encoder reranker
+3. Fixed chunks vs. recursive vs. section-/table-aware chunks
+4. LLM math vs. allowlisted `Decimal` calculator tools
+5. Single-pass compose vs. LangGraph bounded verify + retry loop
+
+---
+
+## 5. Per-Query Evaluation Log Schema
+
+Every evaluated query must save a structured record (`evaluation/results/`):
+- `run_id`, `version`, `timestamp`, `model_name`, `config_hash`, `seed`
+- `query_id`, `track` (`full_corpus` | `gold_evidence`), `question`, `expected_answer`
+- `retrieved_chunk_ids`, `selected_evidence_ids`, `calculation_trace`
+- `actual_answer`, `verification_label`
+- `correctness_flags`, `latency_ms`, `tokens_in`, `tokens_out`
+- `error_category` (see taxonomy below)
+
+---
+
+## 6. Error Taxonomy
+
+| Category | Meaning |
+|---|---|
+| `retrieval_miss` | Correct page/table was not retrieved in top-K |
+| `wrong_period_or_company` | Retrieved facts from wrong FY, company, or consolidated/standalone basis |
+| `parsing_or_table_error` | OCR failure, lost table header, shifted columns, missing footnote |
+| `unit_or_currency_mismatch` | Mixed crores/millions/lakhs or currencies |
+| `calculation_error` | Wrong formula, operand, or sign |
+| `hallucinated_claim` | Statement not supported by retrieved evidence |
+| `citation_mismatch` | Cited page/chunk does not contain the stated fact |
+| `false_abstention` | Refused a question that actually had sufficient evidence |
+| `missed_abstention` | Answered an unanswerable / noncomparable question |
