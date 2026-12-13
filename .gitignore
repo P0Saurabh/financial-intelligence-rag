@@ -11,6 +11,8 @@ data/processed/
 data/indexes/
 data/cache/
 *.pdf
+*.xlsx
+*.xls
 !docs/**/*.pdf
 
 # Local models & Hugging Face / Ollama caches
