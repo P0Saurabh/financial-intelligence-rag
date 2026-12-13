@@ -80,6 +80,7 @@ All choices remain **config-driven via `.env`**, so upgrading hardware later req
   - SHA-256: `a5a2aa673e573e55675fc3c0f9aa38c1cf59d2abc91edb077534f71f10a71877`
   - Companies: `32` unique (top 5: PepsiCo 11, Amcor 9, Johnson & Johnson 9, 3M 8, AMD 8)
   - Question types: `50` `metrics-generated`, `50` `domain-relevant`, `50` `novel-generated`
-- [ ] Install **Ollama** manually (`winget` not present on this machine): https://ollama.com/download/windows → then run `ollama pull qwen2.5:3b` (close heavy apps first; ~2.85 GB free RAM observed).
+- [x] Install **Ollama** (`v0.40.22`) and pull `qwen2.5:3b` (`1.9 GB`, id `357c53fb659c`).
+  - Live `OllamaClient` smoke test: `available: True`, latency **`4.79 s`**, returned valid JSON (`{"status": "ok", "model": "qwen2.5:3b"}`).
 - [ ] Download 1 sample annual report each from TCS, Infosys, and Wipro into `data/raw/` and run `python scripts/checksum_manifest.py`.
 - [ ] Install optional `[parsing,rag]` extras when ready (deferred to stronger hardware / RTX 5050 laptop or Colab GPU).
