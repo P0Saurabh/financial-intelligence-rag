@@ -49,12 +49,13 @@ All four system versions (**V1, V2, V3, V4**) must be evaluated under controlled
 
 | Version | Description | Recall@5 | Precision@5 | MRR | nDCG@5 | p95 Latency |
 |---|---|---|---|---|---|---|
-| **V1** | BM25 only (baseline) | **0.6111** | **0.1493** | **0.4264** | **0.4626** | 35.50 ms |
-| **V2** | BM25 + RRF + `LightweightReranker` (lexical overlap fallback) | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 38.52 ms |
-| **V3** | V2 + structured fact & Decimal calc lookup | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 59.79 ms |
-| **V4** | V3 + bounded retry & programmatic verification | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 36.74 ms |
+| **V1** | BM25 only (baseline) | **0.6111** | **0.1493** | **0.4264** | **0.4626** | 34.31 ms |
+| **V2 (before fix)** | BM25 + RRF + unweighted token-overlap reranker | 0.5322 | 0.1307 | 0.3714 | 0.3985 | 38.52 ms |
+| **V2 (after IDF fix)** | BM25 + RRF + IDF-weighted bigram reranker | **0.5978** | **0.1467** | **0.4251** | **0.4589** | 38.36 ms |
+| **V3 (after IDF fix)** | V2 + structured fact & Decimal calc lookup | 0.5978 | 0.1467 | 0.4251 | 0.4589 | 53.35 ms |
+| **V4 (after IDF fix)** | V3 + bounded retry & programmatic verification | 0.5978 | 0.1467 | 0.4251 | 0.4589 | 39.21 ms |
 
-> **Honest diagnostic finding:** The CPU-safe lexical-overlap fallback reranker **hurt** Recall@5 (`0.6111 → 0.5322`) because unweighted token overlap ignores IDF (common words override rare company/metric tokens). Next upgrade on stronger hardware: real cross-encoder reranker (`bge-reranker-base`) + dense embeddings (`bge-m3`). Full-corpus PDF retrieval, numerical accuracy with live LLM generation, citation precision, and abstention metrics remain **Pending**.
+> **Honest diagnostic finding:** Replacing the unweighted token-overlap fallback reranker with an IDF-weighted, stopword-aware, bigram reranker recovered **+6.56 pp Recall@5** (`0.5322 → 0.5978`), **+0.0537 MRR**, and **+0.0604 nDCG@5**. Pure BM25 (`V1`) still slightly leads (`0.6111` Recall@5) because lexical heuristics lack semantic understanding — justifying a true cross-encoder (`bge-reranker-base`) + dense embeddings (`bge-m3`) on the upcoming RTX 5050 laptop. Full-corpus PDF retrieval, live LLM numerical accuracy, citation precision, and abstention metrics remain **Pending**.
 
 ---
 
