@@ -1,4 +1,4 @@
-"""Experiment runner skeleton for controlled V1–V4 evaluations."""
+"""Experiment runner skeleton for controlled V1â€“V4 evaluations."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any
 
 from app.agents.workflow import ResearchWorkflow
 from app.schemas.documents import RagVersion, ResearchQueryRequest
+
 from evaluation.metrics.retrieval import (
     mean_reciprocal_rank,
     ndcg_at_k,
@@ -50,7 +51,7 @@ def run_benchmark(
             use_llm=False,
         )
         resp = workflow.run(req)
-        ret_ids = [c.evidence_id for c in resp.citations]
+        ret_ids = resp.retrieved_evidence_ids
         rel_ids = set(ex.get("relevant_evidence_ids", []))
         all_retrieved.append(ret_ids)
         all_relevant.append(rel_ids)
@@ -63,6 +64,8 @@ def run_benchmark(
                 "question": ex["question"],
                 "expected_answer": ex.get("expected_answer"),
                 "actual_answer": resp.answer,
+                "calculation_trace": [c.model_dump(mode="json") for c in resp.calculations],
+                "selected_evidence_ids": [c.evidence_id for c in resp.citations],
                 "retrieved_chunk_ids": ret_ids,
                 "verification_label": resp.verification_label.value,
                 "abstained": resp.abstained,

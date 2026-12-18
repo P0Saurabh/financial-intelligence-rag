@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from app.ingestion.store import MetadataStore
 from app.ingestion.validator import (
     ValidationError,

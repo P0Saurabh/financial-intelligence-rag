@@ -90,9 +90,10 @@ def verify_citations(
             continue
 
         if detect_prompt_injection(chunk.text):
-            warnings.append(
-                f"Potential prompt-injection text detected in evidence {chunk.evidence_id}; treated as untrusted data only."
-            )
+            warnings.append(f"Potential prompt-injection text detected in evidence {chunk.evidence_id}.")
+            if not req_year_set or chunk.fiscal_year.upper() in req_year_set:
+                findings.append(VerificationFinding(claim=f"citation:{chunk.evidence_id}", label=VerificationLabel.INSUFFICIENT, reason="Suspicious evidence quarantined.", evidence_ids=[chunk.evidence_id]))
+                continue
 
         if req_comp_set and chunk.company.lower() not in req_comp_set:
             findings.append(
@@ -135,9 +136,9 @@ def verify_citations(
     labels = {f.label for f in findings}
     if VerificationLabel.CONFLICTING in labels:
         overall = VerificationLabel.CONFLICTING
-    elif VerificationLabel.NONCOMPARABLE in labels and VerificationLabel.SUPPORTED not in labels:
+    elif VerificationLabel.NONCOMPARABLE in labels:
         overall = VerificationLabel.NONCOMPARABLE
-    elif VerificationLabel.INSUFFICIENT in labels and VerificationLabel.SUPPORTED not in labels:
+    elif VerificationLabel.INSUFFICIENT in labels:
         overall = VerificationLabel.INSUFFICIENT
     elif VerificationLabel.SUPPORTED in labels:
         overall = VerificationLabel.SUPPORTED

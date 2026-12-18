@@ -1,37 +1,21 @@
-# Security & Safety Grade Card — Omnifex AI
+# Security posture — Omnifex AI
 
-**Posture:** Hardened for local-first operation and ready for protected deployment once `OMNIFEX_API_KEY` is configured.
+The current implementation is suitable for controlled local/private research and a separately curated read-only demo after staging. It has not received independent penetration testing. No blanket security grade is claimed.
 
----
+| Control | Implementation and boundary |
+|---|---|
+| Authentication | Optional shared X-API-Key locally; production requires a strong key or explicit public-read-only mode. An independent operator key gates admin endpoints when configured and is required in production when admin endpoints are enabled. Legacy mode has no tenant isolation. Optional SaaS mode uses individually provisioned accounts and isolated per-account corpora, raw files and histories; there are no team roles yet. |
+| Public demo | Separate approved data export; no uploads, deletes, research history or LLM inference in public mode. |
+| Resource bounds | Upload Content-Length gate, bounded file read and PDF page limit, per-process/IP sliding window, two concurrent research requests. Reverse proxy limits still required. |
+| PDF ingestion | Signature, extension, SHA-256 deduplication and real parser validation; atomic database ingestion, failed file cleanup. Parsing untrusted PDFs still requires an isolated runtime for internet-facing uploads. |
+| URL ingestion | HTTPS exact-host allowlist, no URL credentials or nonstandard ports; validation only, no automatic fetching. DNS and redirect checks must be enforced if downloading is implemented. |
+| Prompt injection | Heuristic quarantine before retrieval/model context. Optional LLM selects only existing IDs; arbitrary generated financial claims never enter the verified response. Heuristic detection cannot guarantee all attacks are caught. |
+| Evidence | Verified numbers require reviewed/gold facts, source metadata and exact amount checks. Missing or conflicting data abstains. Filename and uploader-supplied metadata alone do not prove source authenticity. |
+| Transport | Baseline security headers, configurable CORS; TLS and proxy protections are required in deployment. |
+| Persistence | Deletion clears embedded research snapshots and invalidates cached retrieval. Dense lookup checks source content digest and SQLite existence; rebuild/remove outdated indexes when data is deleted. |
 
-## Grade Summary
+See [deployment.md](deployment.md) for configuration and pre-release checklist. Keep `.env`, private source files and database backups out of Git. Do not mount private databases in an anonymous demo.
 
-| Control Area | Grade | Implementation |
-|---|---|---|
-| **Authentication & Rate Limiting** | **A** | Optional constant-time `X-API-Key` auth (`OMNIFEX_API_KEY` via `secrets.compare_digest`), per-IP sliding-window rate limiter (`RATE_LIMIT_PER_MINUTE=60`, HTTP `429` + `Retry-After`). |
-| **HTTP Security Headers** | **A** | `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Cache-Control: no-store` on `/api/*`. |
-| **Investment-Advice Safety** | **A** | `QueryIntent.UNSUPPORTED` detects and refuses buy/sell/stock-pick prompts as Omnifex AI; persistent disclaimer shown in UI sidebar. |
-| **Arithmetic & Hallucination Guardrails** | **A** | Allowlisted Python `Decimal` tools only (`no eval/exec`); rejects currency/basis mismatches and zero denominators; feeds verified gold datasheet facts directly into prompt; abstains when evidence is missing. |
-| **Ingestion & SSRF Protection** | **A-** | PDF `%PDF-` magic-byte check, max upload size cap, SHA-256 deduplication, HTTPS-only domain allowlist, blocks loopback/private/link-local/metadata IPs. |
-| **Prompt-Injection Defense** | **B+** | `detect_prompt_injection()` flags override patterns in untrusted filing text and logs explicit warnings; system prompt treats all retrieved content as untrusted data. |
-| **Secrets & Repo Hygiene** | **A** | `.env`, `data/`, `*.pdf`, `*.xlsx`, `*.xls`, model weights, and SQLite DBs are gitignored; structured logs redact token/secret/password patterns. |
+## SaaS pilot boundary
 
----
-
-## Key Implementation Files
-
-- [security.py](file:///d:/projects/Portfolio/RAG/backend/app/core/security.py) — `SlidingWindowRateLimiter`, `check_api_key`, `apply_security_headers`
-- [validator.py](file:///d:/projects/Portfolio/RAG/backend/app/ingestion/validator.py) — `validate_pdf_bytes`, `validate_ingest_url`, `compute_sha256`
-- [verifier.py](file:///d:/projects/Portfolio/RAG/backend/app/verification/verifier.py) — `detect_prompt_injection`, `verify_citations`
-- [logging.py](file:///d:/projects/Portfolio/RAG/backend/app/core/logging.py) — `redact_secrets`, `StructuredFormatter`
-- [test_security_middleware.py](file:///d:/projects/Portfolio/RAG/backend/tests/test_security_middleware.py) — Automated tests for headers, 401 auth, and 429 rate limiting
-
----
-
-## Pre-Public Deployment Checklist
-
-- [ ] Set a strong random `OMNIFEX_API_KEY` in `.env` (never commit `.env`).
-- [ ] Set `ENABLE_ADMIN_ENDPOINTS=false` if users should not trigger remote URL ingestion.
-- [ ] Restrict `CORS` `allow_origins` in `backend/app/main.py` to your exact HTTPS domain.
-- [ ] Place behind a TLS-terminating reverse proxy (e.g., Caddy/Nginx).
-- [ ] Consider a semantic prompt-injection classifier if untrusted external uploads are enabled.
+SaaS mode requires separate operator access and disables global dense, cross-encoder and LangGraph integrations. Passwords use salted PBKDF2-HMAC-SHA256, session tokens are random and persisted only as SHA-256 hashes, and account disable/password change revokes sessions. Customer access derives from the server-side session account rather than a client-selected workspace ID. Root operator access never grants customer-corpus access through the API. The optional seed must be an explicitly approved public-only export. Tests cover document, evidence, research history and role isolation, session revocation and seed history exclusion. This is a pilot, not a security certification: single-instance rate limits, browser sessionStorage token exposure to frontend XSS, storage encryption, resource quotas, password recovery, team permissions, monitoring and penetration testing remain deployment concerns.

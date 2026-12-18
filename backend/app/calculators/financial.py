@@ -20,18 +20,18 @@ from app.schemas.documents import (
 
 # Exact scale multipliers to base currency unit
 SCALE_MULTIPLIERS: dict[str, Decimal] = {
-    "unit": Decimal("1"),
-    "units": Decimal("1"),
-    "thousand": Decimal("1000"),
-    "thousands": Decimal("1000"),
-    "lakh": Decimal("100000"),
-    "lakhs": Decimal("100000"),
-    "million": Decimal("1000000"),
-    "millions": Decimal("1000000"),
-    "crore": Decimal("10000000"),
-    "crores": Decimal("10000000"),
-    "billion": Decimal("1000000000"),
-    "billions": Decimal("1000000000"),
+    "unit": Decimal(1),
+    "units": Decimal(1),
+    "thousand": Decimal(1000),
+    "thousands": Decimal(1000),
+    "lakh": Decimal(100000),
+    "lakhs": Decimal(100000),
+    "million": Decimal(1000000),
+    "millions": Decimal(1000000),
+    "crore": Decimal(10000000),
+    "crores": Decimal(10000000),
+    "billion": Decimal(1000000000),
+    "billions": Decimal(1000000000),
 }
 
 
@@ -48,6 +48,10 @@ def _quantize(value: Decimal, places: str = "0.01") -> str:
 
 
 def _check_comparability(a: FinancialFact, b: FinancialFact) -> str | None:
+    if not a.value.is_finite() or not b.value.is_finite():
+        return "Non-finite financial value."
+    if a.scale_unit.lower() not in SCALE_MULTIPLIERS or b.scale_unit.lower() not in SCALE_MULTIPLIERS:
+        return "Unsupported scale unit."
     if a.currency.upper() != b.currency.upper():
         return (
             f"Currency mismatch ({a.currency} vs {b.currency}); "
@@ -127,7 +131,7 @@ def calc_revenue_growth_pct(previous: FinancialFact, current: FinancialFact) -> 
             error="Zero denominator: previous revenue is 0.",
             comparable=False,
         )
-    growth = ((curr_val - prev_val) / prev_val) * Decimal("100")
+    growth = ((curr_val - prev_val) / prev_val) * Decimal(100)
     return CalculationTrace(
         formula_name="revenue_growth_pct",
         expression="((current - previous) / previous) * 100",
@@ -165,7 +169,7 @@ def calc_margin_pct(profit: FinancialFact, revenue: FinancialFact, label: str = 
             error="Zero denominator: revenue is 0.",
             comparable=False,
         )
-    margin = (profit_val / rev_val) * Decimal("100")
+    margin = (profit_val / rev_val) * Decimal(100)
     return CalculationTrace(
         formula_name=label,
         expression="(profit / revenue) * 100",
@@ -229,7 +233,7 @@ def calc_percentage_difference(a: FinancialFact, b: FinancialFact) -> Calculatio
         )
     a_val, unit = normalize_to_base_unit(a)
     b_val, _ = normalize_to_base_unit(b)
-    avg = (abs(a_val) + abs(b_val)) / Decimal("2")
+    avg = (abs(a_val) + abs(b_val)) / Decimal(2)
     if avg == 0:
         return CalculationTrace(
             formula_name="percentage_difference",
@@ -238,7 +242,7 @@ def calc_percentage_difference(a: FinancialFact, b: FinancialFact) -> Calculatio
             error="Zero denominator: average magnitude is 0.",
             comparable=False,
         )
-    pct_diff = (abs(a_val - b_val) / avg) * Decimal("100")
+    pct_diff = (abs(a_val - b_val) / avg) * Decimal(100)
     return CalculationTrace(
         formula_name="percentage_difference",
         expression="(|a - b| / ((|a| + |b|) / 2)) * 100",
@@ -285,9 +289,9 @@ def calc_cagr_pct(start: FinancialFact, end: FinancialFact, periods: int) -> Cal
             comparable=False,
         )
     try:
-        exponent = Decimal("1") / Decimal(str(periods))
+        exponent = Decimal(1) / Decimal(str(periods))
         ratio = end_val / start_val
-        cagr = (Decimal(str(float(ratio) ** float(exponent))) - Decimal("1")) * Decimal("100")
+        cagr = ((ratio ** exponent) - Decimal(1)) * Decimal(100)
     except (InvalidOperation, ZeroDivisionError, OverflowError) as exc:
         return CalculationTrace(
             formula_name="cagr_pct",

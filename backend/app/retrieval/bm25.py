@@ -29,9 +29,7 @@ def matches_filters(
         allowed_years = {y.upper() for y in fiscal_years}
         if chunk.fiscal_year.upper() not in allowed_years:
             return False
-    if reporting_basis and chunk.reporting_basis != reporting_basis:
-        return False
-    return True
+    return not (reporting_basis and chunk.reporting_basis != reporting_basis)
 
 
 class BM25Retriever:

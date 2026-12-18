@@ -1,21 +1,15 @@
-"""Optional LangGraph `StateGraph` adapter mirroring the V4 bounded workflow.
-
-Activates once `langgraph` is installed (`pip install -e "backend[rag]"`).
-When `langgraph` is not installed (lightweight laptop mode), `is_langgraph_available()`
-returns False and callers use the identical pure-Python `ResearchWorkflow`.
-"""
-
-from __future__ import annotations
+"""Optional real multi-node LangGraph orchestration of the shared research stages."""
 
 from typing import Any, TypedDict
 
-from app.agents.workflow import ResearchWorkflow
+from app.agents.workflow import ResearchState, ResearchWorkflow
 from app.ingestion.store import MetadataStore
 from app.schemas.documents import ResearchQueryRequest, ResearchQueryResponse
 
 
 class GraphState(TypedDict, total=False):
     request: ResearchQueryRequest
+    state: ResearchState
     response: ResearchQueryResponse
 
 
@@ -28,21 +22,41 @@ def is_langgraph_available() -> bool:
         return False
 
 
-def build_langgraph_app(store: MetadataStore, max_retries: int = 2) -> Any:
-    """Compile a minimal typed LangGraph `StateGraph` wrapping `ResearchWorkflow`."""
+def build_langgraph_app(store: MetadataStore, max_retries: int = 2, workflow=None) -> Any:
     if not is_langgraph_available():
-        raise RuntimeError(
-            "langgraph is not installed. Install optional extras: pip install -e 'backend[rag]'"
-        )
-    from langgraph.graph import END, START, StateGraph  # type: ignore[import-not-found]
+        raise RuntimeError("Install backend[rag] to enable LangGraph.")
+    from langgraph.graph import END, START, StateGraph
 
-    wf = ResearchWorkflow(store=store, max_retries=max_retries)
+    wf = workflow or ResearchWorkflow(store, max_retries=max_retries)
 
-    def run_node(state: GraphState) -> GraphState:
-        return {"response": wf.run(state["request"])}
+    def plan(s):
+        return {"state": wf.plan(s["request"])}
+
+    def retrieve(s):
+        wf.retrieve(s["state"])
+        return {"state": s["state"]}
+
+    def reason(s):
+        wf.reason(s["state"])
+        return {"state": s["state"]}
+
+    def finalize(s):
+        return {"response": wf.finalize(s["state"])}
 
     graph = StateGraph(GraphState)
-    graph.add_node("financial_research", run_node)
-    graph.add_edge(START, "financial_research")
-    graph.add_edge("financial_research", END)
+    for name, node in [
+        ("plan", plan),
+        ("retrieve", retrieve),
+        ("reason", reason),
+        ("finalize", finalize),
+    ]:
+        graph.add_node(name, node)
+    for a, b in [
+        (START, "plan"),
+        ("plan", "retrieve"),
+        ("retrieve", "reason"),
+        ("reason", "finalize"),
+        ("finalize", END),
+    ]:
+        graph.add_edge(a, b)
     return graph.compile()

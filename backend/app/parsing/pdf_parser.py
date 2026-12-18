@@ -52,16 +52,36 @@ def parse_pdf_file(pdf_path: Path) -> tuple[list[ParsedPage], str]:
 
     pages: list[ParsedPage] = []
     with pymupdf.open(str(pdf_path)) as doc:
+        if doc.needs_pass or len(doc) > 1000:
+            raise ValueError("Encrypted PDFs and PDFs over 1000 pages are not supported.")
         version = f"pymupdf-{getattr(pymupdf, '__version__', 'unknown')}"
         for idx, page in enumerate(doc):
             text = (page.get_text("text") or "").strip()
+            if len(text) > 500_000:
+                raise ValueError("Page contains excessive text.")
             low_quality = len(text) < _MIN_MEANINGFUL_CHARS
+            tables = []
+            # Table recovery is best-effort, and never constitutes verified cell interpretation.
+            if hasattr(page, "find_tables") and re.search(
+                r"revenue|profit|equity|cash flow|balance sheet|debt", text, re.IGNORECASE
+            ):
+                try:
+                    tables = [
+                        [
+                            [(str(cell) if cell is not None else "") for cell in row]
+                            for row in table.extract()
+                        ]
+                        for table in page.find_tables().tables[:20]
+                    ]
+                except (ValueError, RuntimeError, AttributeError):
+                    tables = []
             pages.append(
                 ParsedPage(
                     pdf_page_index=idx,
                     printed_page=detect_printed_page(text),
                     text=text,
                     low_quality=low_quality,
+                    tables=tables,
                 )
             )
     return pages, version

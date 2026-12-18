@@ -81,6 +81,9 @@ def extract_facts_from_chunks(chunks: list[ChunkEvidence]) -> list[FinancialFact
             match = pattern.search(chunk.text)
             if not match:
                 continue
+            # A fiscal year or note reference is not an amount; accept only explicitly labeled amounts.
+            if re.search(r"\b(?:in|for|FY|year|note)\s*$", match.group(0)[:match.start(1)-match.start(0)], re.IGNORECASE):
+                continue
             val = _parse_number(match.group(1))
             if val is None:
                 continue

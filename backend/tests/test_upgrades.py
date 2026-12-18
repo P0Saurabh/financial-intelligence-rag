@@ -58,10 +58,10 @@ def test_fact_extractor_extracts_labeled_metrics_with_provenance():
         ),
     )
     facts = {f.metric: f for f in extract_facts_from_chunks([chunk])}
-    assert facts["revenue"].value == Decimal("255324")
-    assert facts["operating_profit"].value == Decimal("62150")
-    assert facts["net_profit"].value == Decimal("48797")
-    assert facts["debt"].value == Decimal("-1200")
+    assert facts["revenue"].value == Decimal(255324)
+    assert facts["operating_profit"].value == Decimal(62150)
+    assert facts["net_profit"].value == Decimal(48797)
+    assert facts["debt"].value == Decimal(-1200)
     assert facts["revenue"].evidence_id == "doc_x:p1:s0"
 
 

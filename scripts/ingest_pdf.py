@@ -71,13 +71,11 @@ def main() -> None:
         page_count=len(pages),
         low_quality_pages=low_quality,
     )
-    store.upsert_document(doc)
 
     chunks = chunk_section_and_table_aware(doc, pages)
-    store.add_chunks(chunks)
 
     facts = extract_facts_from_chunks(chunks)
-    store.add_facts(facts)
+    store.ingest_atomic(doc, chunks, facts)
 
     print(
         json.dumps(

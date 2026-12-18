@@ -14,6 +14,7 @@ dependencies = [
     "pydantic-settings>=2.2.0",
     "httpx>=0.27.0",
     "python-multipart>=0.0.9",
+    "pymupdf>=1.24.0",
 ]
 
 [project.optional-dependencies]
@@ -42,3 +43,7 @@ addopts = "-q"
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint.per-file-ignores]
+"**/app/api/routes.py" = ["B008"] # FastAPI dependency declarations are intentional.
+"**/app/chunking/chunker.py" = ["B023"] # Local flush function only executes inside the current loop.

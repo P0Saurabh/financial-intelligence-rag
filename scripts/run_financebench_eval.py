@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -17,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 from app.agents.workflow import ResearchWorkflow
 from app.ingestion.store import MetadataStore
 from app.schemas.documents import RagVersion
+
 from evaluation.experiments.runner import run_benchmark
 
 
@@ -30,8 +32,13 @@ def main() -> None:
             "Run `scripts/ingest_financebench.py` first to build metadata.db and eval set."
         )
 
-    store = MetadataStore(db_path)
-    workflow = ResearchWorkflow(store=store, max_retries=2)
+    source = MetadataStore(db_path)
+    sandbox = tempfile.TemporaryDirectory()
+    store = MetadataStore(Path(sandbox.name) / "benchmark.db")
+    for doc in source.list_documents():
+        if doc.parser_version == "financebench-extracted-page":
+            store.ingest_atomic(doc, source.list_chunks(doc.document_id), [])
+    workflow = ResearchWorkflow(store=store, max_retries=0, persist_runs=False)
     examples = json.loads(eval_path.read_text(encoding="utf-8"))
 
     # Use explicit no-filter corpus retrieval across all indexed FinanceBench pages
@@ -53,7 +60,7 @@ def main() -> None:
             version=version,
             output_dir=out_dir,
             model_name="bm25_extractive_no_llm",
-            track="financebench_extracted_pages",
+            track="financebench_extracted_pages_corpus_filters",
             k=5,
         )
         summaries.append(
@@ -71,6 +78,7 @@ def main() -> None:
         )
 
     print(json.dumps(summaries, indent=2))
+    sandbox.cleanup()
 
 
 if __name__ == "__main__":

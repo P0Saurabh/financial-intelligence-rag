@@ -108,7 +108,7 @@ _KNOWN_COMPANIES: dict[str, str] = {
 
 _FY_RE = re.compile(r"\bFY\s?(\d{2,4})\b", re.IGNORECASE)
 _ADVICE_RE = re.compile(
-    r"\b(should i buy|should i sell|invest in|stock pick|recommend|price target|multibagger|buy or sell)\b",
+    r"\b(should i (?:buy|sell|invest|purchase)|invest in|stock pick|recommend|price target|multibagger|buy or sell|which stock|my savings)\b",
     re.IGNORECASE,
 )
 _CALC_RE = re.compile(
@@ -137,7 +137,7 @@ _METRIC_ALIASES: dict[str, str] = {
     "reven": "revenue",
     "revnue": "revenue",
     "sales": "revenue",
-    "income": "revenue",
+    "net income": "net profit",
     "operat": "operating profit",
     "prof": "net profit",
     "prfit": "net profit",
@@ -178,7 +178,7 @@ def classify_and_plan(
     if not companies:
         seen: set[str] = set()
         for alias, canonical in _KNOWN_COMPANIES.items():
-            if alias in q_lower and canonical not in seen:
+            if re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", q_lower) and canonical not in seen:
                 companies.append(canonical)
                 seen.add(canonical)
 

@@ -1,803 +1,167 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import {
-  deleteDocument,
-  fetchDocuments,
-  fetchEvaluationResults,
-  fetchHealth,
-  fetchSourceEvidence,
-  runCompare,
-  runResearchQuery,
-  uploadDocument,
-  type ChunkEvidence,
-  type CompareResponse,
-  type DocumentMetadata,
-  type HealthResponse,
-  type RagVersion,
-  type ReportingBasis,
-  type ResearchQueryResponse,
-} from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { changePassword, loginAccount, logoutAccount, fetchAccount, fetchResearchRuns, uploadDocument, deleteDocument, type Account, fetchHealth, fetchDocuments, fetchSourceEvidence, runResearchQuery, runCompare, setApiKey, type HealthResponse, type DocumentMetadata, type ResearchQueryResponse, type ChunkEvidence, type CompareResponse, type ReportingBasis } from "@/lib/api";
+import "./product.css";
 
-type Tab = "query" | "compare" | "documents" | "evaluation";
-
-const QUICK_PROMPTS = [
-  "Who are you?",
-  "TCS consolidated revenue FY2026",
-  "Wipro operating margin FY2026",
-  "Compare TCS and Wipro revenue FY2026",
+type View = "research" | "compare" | "library";
+type Entry = { question: string; result: ResearchQueryResponse };
+const suggestions = [
+  { label: "Company comparison", question: "Compare TCS and Wipro revenue FY2026", icon: "⇄" },
+  { label: "Profitability", question: "What is the TCS net profit margin FY2026?", icon: "％" },
+  { label: "Growth analysis", question: "Calculate Wipro revenue growth FY2026", icon: "↗" },
+  { label: "Financial results", question: "What is TCS consolidated revenue FY2026?", icon: "▤" },
 ];
-
-function highlightText(text: string, query: string) {
-  const terms = query
-    .split(/[^a-zA-Z0-9]+/)
-    .filter((t) => t.length >= 3)
-    .slice(0, 8);
-  if (terms.length === 0) return text;
-  const escaped = terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const regex = new RegExp(`(${escaped.join("|")})`, "gi");
-  const testRegex = new RegExp(`^(?:${escaped.join("|")})$`, "i");
-  return text.split(regex).map((part, idx) =>
-    testRegex.test(part) ? (
-      <mark className="hl" key={idx}>
-        {part}
-      </mark>
-    ) : (
-      part
-    )
-  );
+const metrics = [ {key:"revenue",label:"Revenue"}, {key:"operating_profit",label:"Operating profit"}, {key:"net_profit",label:"Net profit"}, {key:"debt", label:"Debt"} ];
+const labelMetric = (v: string) => v.replaceAll("_", " ");
+function formatAmount(value: string) {
+  const n = Number(value); return Number.isFinite(n) ? n.toLocaleString("en-IN", { maximumFractionDigits: 6 }) : value;
 }
+function readableAnswer(answer: string, citations: ChunkEvidence[]) {
+  // Only replace IDs returned by the backend. The original material is kept in the source panel.
+  let text = answer;
+  citations.forEach((c, i) => { text = text.replaceAll(c.evidence_id, `Source ${i + 1}`); });
+  return text;
+}
+function downloadText(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], {type:"text/plain;charset=utf-8"}));
+  const a = document.createElement("a"); a.href=url; a.download=name; a.click(); URL.revokeObjectURL(url);
+}
+function downloadComparison(c:CompareResponse){
+  const cell=(v:unknown)=>{let str=String(v??"");if(/^\s*[=+@-]/.test(str)&&!/^[-+]?\d+(\.\d+)?$/.test(str))str="'"+str;return '"'+str.replaceAll('"','""')+'"';};
+  const rows=[["Company","Fiscal year","Reporting basis","Metric","Value","Currency","Scale","Evidence ID"],...c.rows.flatMap(r=>c.metrics.map(metric=>{const f=r[metric] as {value:string;currency:string;scale_unit:string;evidence_id:string}|null;return [r.company,r.fiscal_year,r.reporting_basis,metric,f?.value??"",f?.currency??"",f?.scale_unit??"",f?.evidence_id??""]; }))];
+  downloadText("omnifex-comparison.csv",rows.map(r=>r.map(cell).join(",")).join("\r\n"));
+}
+function ComparisonChart({comparison}: { comparison: CompareResponse }) {
+  const [metric,setMetric]=useState(comparison.metrics[0]||"revenue");
+  const [year,setYear]=useState(comparison.fiscal_years[0]);
+  const scales:Record<string,number>={unit:1,units:1,thousand:1e3,thousands:1e3,lakh:1e5,lakhs:1e5,million:1e6,millions:1e6,crore:1e7,crores:1e7,billion:1e9,billions:1e9};
+  const candidates=comparison.rows.filter(r=>String(r.fiscal_year)===year).map(r=>({company:String(r.company),fact:r[metric] as {value:string;currency:string;scale_unit:string}|null}));
+  const valid=candidates.filter(c=>c.fact);
+  const currencies=new Set(valid.map(c=>c.fact!.currency));
+  const chart=valid.map(c=>({company:c.company,amount:Number(c.fact!.value)*scales[c.fact!.scale_unit.toLowerCase()]/1e6}));
+  const comparable=valid.length>=2&&currencies.size===1&&chart.every(c=>Number.isFinite(c.amount)&&c.amount>=0)&&chart.some(c=>c.amount>0);
+  const max=Math.max(...chart.map(c=>c.amount),1);
+  return <div className="comparison-chart"><div className="chart-heading"><div><h3>Compare figures visually</h3><p>Common scale: millions of reported currency</p></div><div className="chart-options"><select aria-label="Chart metric" value={metric} onChange={e=>setMetric(e.target.value)}>{comparison.metrics.map(m=><option key={m} value={m}>{labelMetric(m)}</option>)}</select><select aria-label="Chart period" value={year} onChange={e=>setYear(e.target.value)}>{comparison.fiscal_years.map(y=><option key={y}>{y}</option>)}</select></div></div>{comparable?<div className="comparison-bars">{chart.map((c,i)=><div key={i} className="comparison-bar-row"><strong>{c.company}</strong><div className="comparison-bar-track"><div style={{width:`${c.amount/max*100}%`,background:i%2===0?"#28674f":"#96b78e"}}/></div><b>{c.amount.toLocaleString("en-IN",{maximumFractionDigits:3})} <small>{[...currencies][0]} million</small></b></div>)}</div>:<p className="answer-warning">The selected figures are missing, negative, or use incompatible currencies. Use the exact source table below.</p>}{valid.length<candidates.length&&<p className="chart-missing">Unverified companies are omitted from this chart, not treated as zero.</p>}</div>;
+}
+function Brand() { return <div className="product-brand"><span className="brand-symbol"><i/><i/><i/></span><span>omnifex<span className="brand-ai">.ai</span><small>FINANCIAL INTELLIGENCE</small></span></div>; }
 
-export default function HomePage() {
-  const [tab, setTab] = useState<Tab>("query");
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthError, setHealthError] = useState<string | null>(null);
-
-  // Query state
-  const [question, setQuestion] = useState("TCS consolidated revenue FY2026");
-  const [version, setVersion] = useState<RagVersion>("V4");
-  const [companiesInput, setCompaniesInput] = useState("");
-  const [yearsInput, setYearsInput] = useState("");
-  const [useLlm, setUseLlm] = useState(true);
-  const [queryLoading, setQueryLoading] = useState(false);
-  const [queryError, setQueryError] = useState<string | null>(null);
-  const [queryResult, setQueryResult] = useState<ResearchQueryResponse | null>(null);
-
-  // Compare state
-  const [cmpCompanies, setCmpCompanies] = useState("TCS, Wipro");
-  const [cmpYears, setCmpYears] = useState("FY2026");
-  const [cmpBasis, setCmpBasis] = useState<ReportingBasis>("consolidated");
-  const [cmpLoading, setCmpLoading] = useState(false);
-  const [cmpError, setCmpError] = useState<string | null>(null);
-  const [cmpResult, setCmpResult] = useState<CompareResponse | null>(null);
-
-  // Documents state
+export default function ProductPage() {
+  const [passwordOpen,setPasswordOpen]=useState(false);
+  const [oldPassword,setOldPassword]=useState("");
+  const [newPassword,setNewPassword]=useState("");
+  const [passwordError,setPasswordError]=useState("");
+  const [account,setAccount]=useState<Account|null>(null);
+  const [email,setEmail]=useState("");
+  const [password,setPassword]=useState("");
+  const [loginBusy,setLoginBusy]=useState(false);
+  const [loginError,setLoginError]=useState("");
+  const [uploadBusy,setUploadBusy]=useState(false);
+  const [uploadStatus,setUploadStatus]=useState("");
+  const [view, setView] = useState<View>("research");
+  const [health, setHealth] = useState<HealthResponse|null>(null);
+  const [online, setOnline] = useState<boolean|null>(null);
   const [docs, setDocs] = useState<DocumentMetadata[]>([]);
-  const [docsLoading, setDocsLoading] = useState(false);
-  const [docsError, setDocsError] = useState<string | null>(null);
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploadCompany, setUploadCompany] = useState("TCS");
-  const [uploadYear, setUploadYear] = useState("FY2026");
-  const [uploadBasis, setUploadBasis] = useState<ReportingBasis>("consolidated");
-  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
+  const [docsError, setDocsError] = useState("");
+  const [keyOpen, setKeyOpen] = useState(false);
+  const [key, setKey] = useState("");
+  const [question, setQuestion] = useState("");
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [active, setActive] = useState<number|null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [source, setSource] = useState<ChunkEvidence|null>(null);
+  const [sourceBusy, setSourceBusy] = useState(false);
+  const [sourceError, setSourceError] = useState("");
+  const [librarySearch, setLibrarySearch] = useState("");
+  const [companyInput, setCompanyInput] = useState("TCS, Wipro");
+  const [yearInput, setYearInput] = useState("FY2026");
+  const [basis, setBasis] = useState<ReportingBasis>("consolidated");
+  const [selectedMetrics, setSelectedMetrics] = useState(["revenue", "operating_profit"]);
+  const [comparison, setComparison] = useState<CompareResponse|null>(null);
+  const [compareBusy, setCompareBusy] = useState(false);
+  const [compareError, setCompareError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
+  const current = active === null ? null : entries[active];
+  const companies = Array.from(new Set(docs.map(d => d.company))).sort();
+  const workspaceSuggestions=account?docs.slice(0,3).map(d=>({label:d.company+" financial results",question:`What is ${d.company} consolidated revenue ${d.fiscal_year}?`,icon:"▤"})):suggestions;
+  const filteredDocs = docs.filter(d => `${d.company} ${d.fiscal_year} ${d.filename}`.toLowerCase().includes(librarySearch.toLowerCase()));
 
-  // Evaluation state
-  const [evalData, setEvalData] = useState<{
-    results: Array<Record<string, unknown>>;
-    note?: string;
-  } | null>(null);
-  const [evalError, setEvalError] = useState<string | null>(null);
-
-  // Source modal state
-  const [sourceModal, setSourceModal] = useState<ChunkEvidence | null>(null);
-  const [sourceLoading, setSourceLoading] = useState(false);
-
-  useEffect(() => {
-    fetchHealth()
-      .then(setHealth)
-      .catch((e: Error) => setHealthError(e.message));
-    loadDocs();
-    loadEval();
-  }, []);
-
-  async function openSource(evidenceId: string) {
-    setSourceLoading(true);
-    try {
-      setSourceModal(await fetchSourceEvidence(evidenceId));
-    } catch {
-      setSourceModal(null);
-    } finally {
-      setSourceLoading(false);
-    }
+  async function connect() {
+    try { const h = await fetchHealth(); setHealth(h); setOnline(true); if(h.saas_mode){
+      try {const a=await fetchAccount();setAccount(a);const runs=await fetchResearchRuns();setEntries(runs.map(result=>({question:result.question,result}))); }
+      catch {setAccount(null);setDocs([]);setEntries([]);setActive(null);sessionStorage.removeItem("omnifex-session");return;}
+    }else if(h.auth_required && !sessionStorage.getItem("omnifex-key")) setKeyOpen(true); }
+    catch {setOnline(false);}
+    try { setDocs(await fetchDocuments()); setDocsError(""); } catch(e) {setDocsError(e instanceof Error?e.message:"Library unavailable");}
   }
-
-  async function loadDocs() {
-    setDocsLoading(true);
-    setDocsError(null);
-    try {
-      setDocs(await fetchDocuments());
-    } catch (e) {
-      setDocsError(e instanceof Error ? e.message : "Failed to load documents");
-    } finally {
-      setDocsLoading(false);
-    }
+  useEffect(() => { void connect(); }, []);
+  useEffect(() => { const onKey = (e: KeyboardEvent) => { if(e.key === "Escape") { setSource(null); setKeyOpen(false); } }; window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown",onKey); }, []);
+  async function ask(text: string) {
+    const value=text.trim(); if(!value || busy) return;
+    setView("research");setBusy(true);setError("");setQuestion(value);
+    try { const result=await runResearchQuery({question:value,version:"V4",use_llm:false}); setEntries(prev=>[...prev,{question:value,result}]);setActive(entries.length);setQuestion(""); }
+    catch(e) {setError(e instanceof Error?e.message:"Could not complete research.");}
+    finally {setBusy(false);}
   }
-
-  async function loadEval() {
-    setEvalError(null);
-    try {
-      setEvalData(await fetchEvaluationResults());
-    } catch (e) {
-      setEvalError(e instanceof Error ? e.message : "Failed to load evaluation results");
-    }
+  async function openSource(c: ChunkEvidence) { setSource(c);setSourceBusy(true);setSourceError("");try{setSource(await fetchSourceEvidence(c.evidence_id));}catch{setSourceError("Could not reload the source. Showing the evidence returned with this answer.");}finally{setSourceBusy(false);} }
+  async function compare() {
+    setCompareBusy(true); setCompareError(""); setComparison(null);
+    const split=(v:string)=>v.split(",").map(x=>x.trim()).filter(Boolean);
+    if(split(companyInput).length<2 || !split(yearInput).length || !selectedMetrics.length){setCompareError("Select at least two companies, a fiscal year and one metric.");setCompareBusy(false);return;}
+    try {setComparison(await runCompare({companies:split(companyInput),fiscal_years:split(yearInput),metrics:selectedMetrics,reporting_basis:basis}));}catch(e){setCompareError(e instanceof Error?e.message:"Comparison failed");}finally{setCompareBusy(false);}
   }
-
-  async function handleQuery(e: React.FormEvent) {
-    e.preventDefault();
-    setQueryLoading(true);
-    setQueryError(null);
-    try {
-      const companies = companiesInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const fiscal_years = yearsInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const res = await runResearchQuery({
-        question,
-        version,
-        companies: companies.length ? companies : undefined,
-        fiscal_years: fiscal_years.length ? fiscal_years : undefined,
-        use_llm: useLlm,
-      });
-      setQueryResult(res);
-    } catch (err) {
-      setQueryError(err instanceof Error ? err.message : "Query failed");
-    } finally {
-      setQueryLoading(false);
-    }
-  }
-
-  async function handleCompare(e: React.FormEvent) {
-    e.preventDefault();
-    setCmpLoading(true);
-    setCmpError(null);
-    try {
-      const res = await runCompare({
-        companies: cmpCompanies
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        fiscal_years: cmpYears
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean),
-        metrics: ["revenue", "operating_profit", "net_profit", "debt"],
-        reporting_basis: cmpBasis,
-      });
-      setCmpResult(res);
-    } catch (err) {
-      setCmpError(err instanceof Error ? err.message : "Comparison failed");
-    } finally {
-      setCmpLoading(false);
-    }
-  }
-
-  async function handleUpload(e: React.FormEvent) {
-    e.preventDefault();
-    if (!uploadFile) {
-      setDocsError("Select a PDF file first.");
-      return;
-    }
-    setDocsError(null);
-    setUploadStatus("Validating and uploading...");
-    try {
-      const fd = new FormData();
-      fd.append("file", uploadFile);
-      fd.append("company", uploadCompany);
-      fd.append("fiscal_year", uploadYear);
-      fd.append("reporting_basis", uploadBasis);
-      const doc = await uploadDocument(fd);
-      setUploadStatus(`Indexed ${doc.filename} (${doc.document_id})`);
-      setUploadFile(null);
-      await loadDocs();
-      fetchHealth().then(setHealth).catch(() => {});
-    } catch (err) {
-      setUploadStatus(null);
-      setDocsError(err instanceof Error ? err.message : "Upload failed");
-    }
-  }
-
-  async function handleDelete(docId: string) {
-    setDocsError(null);
-    try {
-      await deleteDocument(docId);
-      await loadDocs();
-      fetchHealth().then(setHealth).catch(() => {});
-    } catch (err) {
-      setDocsError(err instanceof Error ? err.message : "Delete failed");
-    }
-  }
-
-  const latestRecall =
-    evalData && evalData.results.length > 0
-      ? Number(
-          evalData.results[evalData.results.length - 1].recall_at_5 ?? 0
-        ).toFixed(4)
-      : "—";
-
-  return (
-    <div className="shell">
-      <aside className="sidebar">
-        <div>
-          <div className="brand">
-            <div className="brand-mark">OX</div>
-            <div>
-              <span className="brand-name">Omnifex AI</span>
-              <span className="brand-sub">Financial Intelligence</span>
-            </div>
-          </div>
-
-          <nav className="nav-list" aria-label="Primary navigation">
-            {(
-              [
-                ["query", "Research Query"],
-                ["compare", "Company Compare"],
-                ["documents", "Filings Library"],
-                ["evaluation", "Benchmarks"],
-              ] as Array<[Tab, string]>
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                className={`nav-item ${tab === key ? "active" : ""}`}
-                onClick={() => setTab(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="sidebar-footer">
-          <div className="status-row">
-            <span className={`dot ${health ? "ok" : healthError ? "err" : ""}`} />
-            <span>
-              {health
-                ? "Omnifex AI Online"
-                : healthError
-                ? "Engine Offline"
-                : "Connecting…"}
-            </span>
-          </div>
-          <div className="mono" style={{ fontSize: 11 }}>
-            {health ? `${health.document_count} indexed filings` : "Local mode"}
-          </div>
-          <p style={{ margin: "10px 0 0", fontSize: 11, lineHeight: 1.4 }}>
-            Evidence-verified research only. Not investment advice.
-          </p>
-        </div>
-      </aside>
-
-      <main className="main">
-        <header className="page-header">
-          <div>
-            <h1>
-              {tab === "query"
-                ? "Research Query"
-                : tab === "compare"
-                ? "Company Comparison"
-                : tab === "documents"
-                ? "Filings Library"
-                : "Evaluation Benchmarks"}
-            </h1>
-            <p>
-              {tab === "query"
-                ? "Ask Omnifex AI about official filings with page-level provenance and deterministic Decimal math."
-                : tab === "compare"
-                ? "Side-by-side metrics normalized across units and reporting bases."
-                : tab === "documents"
-                ? "Manage verified PDF filings, checksums, and ingestion metadata."
-                : "Honest measured retrieval performance from evaluation/results/."}
-            </p>
-          </div>
-          <span className="badge supported">OMNIFEX AI · v{health?.app_version ?? "0.1.0"}</span>
-        </header>
-
-        <section className="kpi-strip" aria-label="Workspace metrics">
-          <div className="kpi">
-            <div className="kpi-label">Indexed Filings</div>
-            <div className="kpi-value">{health ? health.document_count : "—"}</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Pipeline Mode</div>
-            <div className="kpi-value" style={{ fontSize: 15, paddingTop: 5 }}>
-              {version}
-            </div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Latest Recall@5</div>
-            <div className="kpi-value">{latestRecall}</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Math Engine</div>
-            <div className="kpi-value" style={{ fontSize: 15, paddingTop: 5 }}>
-              Decimal Exact
-            </div>
-          </div>
-        </section>
-
-        {tab === "query" && (
-          <>
-            <form className="card" onSubmit={handleQuery}>
-              <h2>Ask Omnifex AI</h2>
-              <label htmlFor="question">Research Question</label>
-              <textarea
-                id="question"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                required
-              />
-              <div className="chips" aria-label="Sample prompts">
-                {QUICK_PROMPTS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    className="chip"
-                    onClick={() => setQuestion(p)}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid-2" style={{ marginTop: 14 }}>
-                <div>
-                  <label htmlFor="version">Retrieval Pipeline</label>
-                  <select
-                    id="version"
-                    value={version}
-                    onChange={(e) => setVersion(e.target.value as RagVersion)}
-                  >
-                    <option value="V1">V1 — BM25 Baseline</option>
-                    <option value="V2">V2 — Hybrid RRF + IDF Reranker</option>
-                    <option value="V3">V3 — Fact Extraction + Decimal</option>
-                    <option value="V4">V4 — Bounded Verify & Abstain</option>
-                  </select>
-                </div>
-                <div>
-                  <label htmlFor="companies">Company Filter (optional)</label>
-                  <input
-                    id="companies"
-                    placeholder="TCS, Wipro"
-                    value={companiesInput}
-                    onChange={(e) => setCompaniesInput(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="years">Fiscal Year Filter (optional)</label>
-                  <input
-                    id="years"
-                    placeholder="FY2026"
-                    value={yearsInput}
-                    onChange={(e) => setYearsInput(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="form-actions">
-                <label style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    checked={useLlm}
-                    onChange={(e) => setUseLlm(e.target.checked)}
-                    style={{ width: "auto" }}
-                  />
-                  Enable Omnifex AI generative synthesis
-                </label>
-                <button className="primary" type="submit" disabled={queryLoading}>
-                  {queryLoading ? "Analyzing filings…" : "Run Research Query"}
-                </button>
-              </div>
-              {queryError && <div className="error-box">{queryError}</div>}
-            </form>
-
-            {queryResult && (
-              <div className="result-grid">
-                <div className="card">
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: 8,
-                      marginBottom: 10,
-                    }}
-                  >
-                    <h2 style={{ margin: 0 }}>Omnifex AI Answer</h2>
-                    <span className={`badge ${queryResult.verification_label}`}>
-                      {queryResult.verification_label.toUpperCase()}
-                      {queryResult.abstained ? " · ABSTAINED" : ""}
-                    </span>
-                  </div>
-                  <p className="meta mono">
-                    Pipeline: {queryResult.version} · Intent: {queryResult.intent} ·
-                    Retries: {queryResult.retry_count} · {queryResult.latency_ms} ms
-                  </p>
-                  <div className="answer-body">{queryResult.answer}</div>
-
-                  {queryResult.warnings.map((w, i) => (
-                    <div className="warn-box" key={i}>
-                      {w}
-                    </div>
-                  ))}
-
-                  {queryResult.calculations.length > 0 && (
-                    <div style={{ marginTop: 16 }}>
-                      <h3>Calculation Trace (Decimal)</h3>
-                      {queryResult.calculations.map((calc, idx) => (
-                        <div className="evidence-item" key={idx}>
-                          <strong className="mono">{calc.formula_name}</strong>:{" "}
-                          <span className="mono">{calc.expression}</span> ={" "}
-                          <strong className="mono">
-                            {calc.error
-                              ? `ERROR (${calc.error})`
-                              : `${calc.result} ${calc.unit}`}
-                          </strong>
-                          <div className="meta mono">
-                            Sources:{" "}
-                            {calc.operands.map((op) => op.evidence_id).join(", ") || "none"}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="card">
-                  <h2>Cited Evidence ({queryResult.citations.length})</h2>
-                  {queryResult.citations.length === 0 ? (
-                    <p className="meta">No supporting excerpts retrieved for this query.</p>
-                  ) : (
-                    queryResult.citations.map((c) => (
-                      <div className="evidence-item" key={c.evidence_id}>
-                        <div
-                          className="meta"
-                          style={{
-                            display: "flex",
-                            justifyContent: "space-between",
-                            alignItems: "center",
-                            gap: 6,
-                          }}
-                        >
-                          <span className="mono">
-                            {c.company} · {c.fiscal_year} · PDF p.{c.pdf_page_index}
-                            {c.printed_page ? ` (p.${c.printed_page})` : ""}
-                          </span>
-                          <button
-                            className="link-btn"
-                            type="button"
-                            onClick={() => openSource(c.evidence_id)}
-                          >
-                            Full source
-                          </button>
-                        </div>
-                        <div className="meta">
-                          {c.reporting_basis} · {c.currency}/{c.scale_unit}
-                        </div>
-                        <div>{highlightText(c.text.slice(0, 420), queryResult.question)}</div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
-        {tab === "compare" && (
-          <div className="card">
-            <h2>Cross-Company Metrics</h2>
-            <form onSubmit={handleCompare}>
-              <div className="grid-2">
-                <div>
-                  <label htmlFor="cmp-companies">Companies</label>
-                  <input
-                    id="cmp-companies"
-                    value={cmpCompanies}
-                    onChange={(e) => setCmpCompanies(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="cmp-years">Fiscal Years</label>
-                  <input
-                    id="cmp-years"
-                    value={cmpYears}
-                    onChange={(e) => setCmpYears(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="cmp-basis">Reporting Basis</label>
-                  <select
-                    id="cmp-basis"
-                    value={cmpBasis}
-                    onChange={(e) => setCmpBasis(e.target.value as ReportingBasis)}
-                  >
-                    <option value="consolidated">Consolidated</option>
-                    <option value="standalone">Standalone</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-actions">
-                <span className="meta">
-                  Units are never silently mixed across currencies.
-                </span>
-                <button className="primary" type="submit" disabled={cmpLoading}>
-                  {cmpLoading ? "Comparing…" : "Run Comparison"}
-                </button>
-              </div>
-            </form>
-            {cmpError && <div className="error-box">{cmpError}</div>}
-            {cmpResult && (
-              <div className="table-wrap" style={{ marginTop: 16 }}>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Company</th>
-                      <th>FY</th>
-                      <th>Basis</th>
-                      {cmpResult.metrics.map((m) => (
-                        <th key={m}>{m.replace("_", " ")}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cmpResult.rows.map((row, idx) => (
-                      <tr key={idx}>
-                        <td>
-                          <strong>{String(row.company)}</strong>
-                        </td>
-                        <td className="num">{String(row.fiscal_year)}</td>
-                        <td>{String(row.reporting_basis)}</td>
-                        {cmpResult.metrics.map((m) => {
-                          const cell = row[m] as
-                            | { value: string; currency: string; scale_unit: string }
-                            | null;
-                          return (
-                            <td key={m} className="num">
-                              {cell
-                                ? `${cell.value} ${cell.currency} ${cell.scale_unit}`
-                                : "—"}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {cmpResult.missing_data.length > 0 && (
-                  <div className="warn-box">
-                    Missing structured facts: {cmpResult.missing_data.join(", ")}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {tab === "documents" && (
-          <>
-            <form className="card" onSubmit={handleUpload}>
-              <h2>Upload Official Filing (PDF)</h2>
-              <div className="grid-2">
-                <div>
-                  <label htmlFor="file">PDF File</label>
-                  <input
-                    id="file"
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="u-company">Company</label>
-                  <input
-                    id="u-company"
-                    value={uploadCompany}
-                    onChange={(e) => setUploadCompany(e.target.value)}
-                    required
-                  />
-                </div>
-                <div>
-                  <label htmlFor="u-fy">Fiscal Year</label>
-                  <input
-                    id="u-fy"
-                    value={uploadYear}
-                    onChange={(e) => setUploadYear(e.target.value)}
-                    required
-                  />
-                </div>
-                <div>
-                  <label htmlFor="u-basis">Reporting Basis</label>
-                  <select
-                    id="u-basis"
-                    value={uploadBasis}
-                    onChange={(e) => setUploadBasis(e.target.value as ReportingBasis)}
-                  >
-                    <option value="consolidated">Consolidated</option>
-                    <option value="standalone">Standalone</option>
-                  </select>
-                </div>
-              </div>
-              <div className="form-actions">
-                <span className="meta">{uploadStatus ?? "Validated with SHA-256 deduplication."}</span>
-                <button className="primary" type="submit">
-                  Validate & Upload
-                </button>
-              </div>
-              {docsError && <div className="error-box">{docsError}</div>}
-            </form>
-
-            <div className="card">
-              <h2>Indexed Filings ({docs.length})</h2>
-              {docsLoading ? (
-                <p className="meta">Loading filings…</p>
-              ) : docs.length === 0 ? (
-                <p className="meta">No filings indexed yet.</p>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Company</th>
-                        <th>FY</th>
-                        <th>Basis</th>
-                        <th>Filename</th>
-                        <th>SHA-256</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {docs.map((d) => (
-                        <tr key={d.document_id}>
-                          <td>
-                            <strong>{d.company}</strong>
-                          </td>
-                          <td className="num">{d.fiscal_year}</td>
-                          <td>{d.reporting_basis}</td>
-                          <td className="mono">{d.filename}</td>
-                          <td className="num">{d.sha256_checksum.slice(0, 12)}…</td>
-                          <td>
-                            <button
-                              className="danger"
-                              type="button"
-                              onClick={() => handleDelete(d.document_id)}
-                            >
-                              Delete
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {tab === "evaluation" && (
-          <div className="card">
-            <h2>Retrieval Benchmark Runs</h2>
-            <p className="meta">
-              Genuine measured outputs from <code>evaluation/results/</code> — zero
-              fabricated scores.
-            </p>
-            {evalError && <div className="error-box">{evalError}</div>}
-            {!evalData || evalData.results.length === 0 ? (
-              <div className="warn-box">
-                {evalData?.note ?? "No evaluation runs recorded yet."}
-              </div>
-            ) : (
-              <>
-                <div style={{ marginTop: 14, marginBottom: 18 }}>
-                  <h3>Recall@5 by Run</h3>
-                  {evalData.results.map((r, i) => {
-                    const recall = Number(r.recall_at_5 ?? 0);
-                    const pct = Math.max(0, Math.min(100, recall * 100));
-                    return (
-                      <div className="chart-row" key={`bar-${i}`}>
-                        <span className="mono">
-                          {String(r.version ?? "-")} · {String(r.run_id ?? "").slice(-7)}
-                        </span>
-                        <div className="chart-track">
-                          <div className="chart-bar" style={{ width: `${pct}%` }} />
-                        </div>
-                        <span className="mono" style={{ textAlign: "right" }}>
-                          {recall.toFixed(4)}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Run ID</th>
-                        <th>Version</th>
-                        <th>Track</th>
-                        <th>Examples</th>
-                        <th>Recall@5</th>
-                        <th>MRR</th>
-                        <th>p95 (ms)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {evalData.results.map((r, i) => (
-                        <tr key={i}>
-                          <td className="mono">{String(r.run_id ?? "—")}</td>
-                          <td>
-                            <span className="badge">{String(r.version ?? "—")}</span>
-                          </td>
-                          <td>{String(r.track ?? "—")}</td>
-                          <td className="num">{String(r.num_examples ?? "—")}</td>
-                          <td className="num">{String(r.recall_at_5 ?? "—")}</td>
-                          <td className="num">{String(r.mrr ?? "—")}</td>
-                          <td className="num">{String(r.p95_latency_ms ?? "—")}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            )}
-          </div>
-        )}
+  function newResearch(){setView("research");setActive(null);setQuestion("");setError("");setTimeout(()=>promptRef.current?.focus(),50);}
+  async function signIn(e:React.FormEvent){e.preventDefault();setLoginBusy(true);setLoginError("");try{await loginAccount(email,password);setPassword("");await connect();}catch(e){setLoginError(e instanceof Error?e.message:"Sign in failed");}finally{setLoginBusy(false);}}
+  async function updatePassword(e:React.FormEvent){e.preventDefault();setPasswordError("");setLoginBusy(true);try{await changePassword(oldPassword,newPassword);window.location.reload();}catch(e){setPasswordError(e instanceof Error?e.message:"Password change failed");}finally{setLoginBusy(false);}}
+  async function signOut(){try{await logoutAccount();}finally{window.location.reload();}}
+  async function privateUpload(e:React.FormEvent<HTMLFormElement>){e.preventDefault();const form=e.currentTarget;setUploadBusy(true);setUploadStatus("");try{const doc=await uploadDocument(new FormData(form),false);setUploadStatus(`Indexed ${doc.filename}. Extracted numerical facts require verification.`);form.reset();await connect();}catch(e){setUploadStatus(e instanceof Error?e.message:"Upload failed");}finally{setUploadBusy(false);}}
+  async function removePrivate(id:string){if(!window.confirm("Remove this filing and invalidate saved research in this workspace?"))return;try{await deleteDocument(id,false);setActive(null);setSource(null);setComparison(null);await connect();}catch(e){setUploadStatus(e instanceof Error?e.message:"Removal failed");}}
+  if(health?.saas_mode&&!account)return <main className="saas-login"><section className="saas-login-intro"><Brand/><h1>Research with confidence.</h1><p>Your private financial intelligence workspace. Search filings, trace evidence and compare reported figures.</p></section><form className="product-dialog saas-login-card" onSubmit={signIn}><h2>Sign in to your workspace</h2><p>Use the account supplied by your organization.</p><label htmlFor="email">Email address</label><input id="email" type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>{loginError&&<p role="alert" className="product-alert">{loginError}</p>}<button className="product-primary" disabled={loginBusy}>{loginBusy?"Signing in…":"Sign in"}</button></form></main>;
+  const titles:Record<View,string>={research:"Research",compare:"Company comparison",library:"Filing library"};
+  return <div className="product-shell">
+    <aside className="product-sidebar">
+      <Brand/>
+      <button className="new-research" onClick={newResearch}><span>＋</span> New research</button>
+      <div className="nav-caption">WORKSPACE</div>
+      <nav className="product-nav" aria-label="Workspace navigation">
+        {([ ["research","⌕","Research"], ["compare","⇄","Compare companies"], ["library","▤","Filing library"] ] as const).map(([id,icon,label])=><button className={view===id?"selected":""} key={id} onClick={()=>setView(id)}><span className="nav-icon">{icon}</span>{label}</button>)}
+      </nav>
+      <div className="nav-caption recent-caption">RECENT RESEARCH</div>
+      <div className="recent-list">{entries.length===0?<p>No research yet</p>:entries.map((e,i)=>({e,i})).reverse().map(({e,i})=><button key={e.result.research_id} className={active===i&&view==="research"?"recent-active":""} onClick={()=>{setActive(i);setView("research");}} title={e.question}><span>◷</span>{e.question}</button>)}</div>
+      <div className="product-side-bottom"><div className="workspace-avatar">O</div><div><strong>{account?.workspace??"Research workspace"}</strong><small>{health?.auth_required?"Private access":"Research access"}</small></div><button aria-label="Workspace access settings" title="Workspace access" onClick={()=>account?setPasswordOpen(true):setKeyOpen(true)}>⚙</button></div>
+    </aside>
+    <div className="product-body">
+      <header className="product-header"><div className="crumb"><span>Workspace</span><span>/</span><strong>{titles[view]}</strong></div><div className="header-right"><span className={`connection ${online===true?"connected":online===false?"disconnected":""}`}><i/>{online===true?"Service online":online===false?"Service offline":"Connecting"}</span><button className="header-key" onClick={()=>account?void signOut():setKeyOpen(true)}>{account?"Sign out":"Access settings"}</button></div></header>
+      <main className="product-main">
+        {view==="research"&&<>
+          {!current ? <section className="research-home">
+            <div className="hero-eyebrow"><span className="mini-spark">✦</span> EVIDENCE-BASED RESEARCH</div>
+            <h1>Financial clarity.<br/><em>Backed by evidence.</em></h1>
+            <p className="hero-description">Ask questions about corporate filings, compare companies, and inspect the original sources behind every verified figure.</p>
+            <form className="product-prompt" onSubmit={e=>{e.preventDefault();void ask(question);}}><textarea ref={promptRef} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="What would you like to research?" maxLength={2000} rows={3} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();void ask(question);}}}/><div className="prompt-footer"><span>⌕ &nbsp; Financial filings</span><button type="submit" disabled={busy||!question.trim()}>{busy?"Researching…":"Research"} <span>↗</span></button></div></form>
+            {error&&<div role="alert" className="product-alert">{error}</div>}
+            <div className="section-heading"><h2>{account&&!docs.length?"Add your first filing":"Start with a question"}</h2>{account&&!docs.length?<button className="secondary-button" onClick={()=>setView("library")}>Open filing library</button>:<span>Explore verified filings</span>}</div>
+            <div className="suggestions">{workspaceSuggestions.map(s=><button key={s.label} onClick={()=>void ask(s.question)} disabled={busy}><span className="suggestion-icon">{s.icon}</span><strong>{s.label}</strong><span>{s.question}</span><b>↗</b></button>)}</div>
+            <div className="research-footer"><div><span>▤</span><strong>{health?health.document_count:"—"}</strong><small>Indexed records</small></div><div><span>◎</span><strong>Source-linked</strong><small>Traceable financial figures</small></div><div><span>✓</span><strong>Verified math</strong><small>Deterministic calculations</small></div></div>
+            <p className="footer-note">Omnifex is a research assistant, not an investment advisory service. Unverified information is identified rather than guessed.</p>
+          </section> : <section className="research-results">
+            <button className="back-button" onClick={newResearch}>← New research</button>
+            <div className="result-title"><div><div className="nav-caption">RESEARCH RESULT</div><h1>{current.question}</h1></div><button className="secondary-button" onClick={()=>downloadText("omnifex-research.txt",`${current.question}\n\n${current.result.answer}\n\nSources:\n${current.result.citations.map(c=>`${c.evidence_id}: ${c.company} ${c.fiscal_year} ${c.text}`).join("\n\n")}`)}>Export ↓</button></div>
+            <div className="report-tools"><button className="secondary-button" onClick={()=>window.print()}>Print / Save PDF</button></div><div className="answer-layout"><div className="answer-main"><article className="answer-card"><div className="answer-card-header"><span className={`result-status ${current.result.abstained?"limited":"verified"}`}>{current.result.abstained?"● Limited evidence":"✓ Verified result"}</span><button className="text-button" onClick={async()=>{try{await navigator.clipboard.writeText(current.result.answer);setCopied(true);setTimeout(()=>setCopied(false),1700);}catch{downloadText("omnifex-answer.txt",current.result.answer);}}}>{copied?"Copied":"Copy answer"}</button></div>
+            <div className="answer-text">{readableAnswer(current.result.answer,current.result.citations)}</div>{current.result.warnings.map((w,i)=><p className="answer-warning" key={i}>{w}</p>)}</article>
+            {current.result.calculations.length>0&&<article className="answer-card calculation-card"><h2>Calculation details</h2>{current.result.calculations.map((c,i)=><div className="calc-block" key={i}><div><small>{labelMetric(c.formula_name)}</small><strong>{c.error?"Not comparable":`${c.result} ${c.unit}`}</strong><code>{c.expression}</code></div>{c.operands.map((op,j)=><p key={j}><span>{op.company} · {op.fiscal_year} · {op.name}</span><b>{formatAmount(op.raw_value)} {op.currency} {op.scale_unit}</b></p>)}</div>)}</article>}
+            <form className="followup" onSubmit={e=>{e.preventDefault();void ask(question);}}><textarea rows={2} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="Ask another financial question…" maxLength={2000}/><button disabled={busy||!question.trim()}>{busy?"Researching…":"Research ↗"}</button></form>{error&&<p className="product-alert" role="alert">{error}</p>}</div>
+            <aside className="evidence-panel"><h2>{current.result.abstained?"Research evidence":"Source evidence"} <span>{current.result.citations.length}</span></h2><p>{current.result.abstained?"Available passages do not establish a complete answer.":"Inspect the records supporting this answer."}</p>{current.result.citations.map((c,i)=><button key={c.evidence_id} className="source-card" onClick={()=>void openSource(c)}><div className="source-top"><span>{String(i+1).padStart(2,"0")}</span><strong>{c.company} · {c.fiscal_year}</strong><b>↗</b></div><p>{c.section||"Financial evidence"}</p><small>{c.printed_page?`Page ${c.printed_page}`:`PDF index ${c.pdf_page_index}`} · {c.currency} {c.scale_unit}</small></button>)}{current.result.citations.length===0&&<p>No source coverage available.</p>}</aside></div>
+          </section>}
+        </>}
+        {view==="compare"&&<section className="workspace-section"><div className="section-title"><div><div className="nav-caption">COMPANY INTELLIGENCE</div><h1>Compare companies</h1><p>Explore verified financial figures side by side.</p></div></div><div className="comparison-form"><div className="field"><label htmlFor="companies">Companies</label><input id="companies" value={companyInput} onChange={e=>setCompanyInput(e.target.value)} list="company-options"/><datalist id="company-options">{companies.map(c=><option value={c} key={c}/>)}</datalist><small>Separate companies using commas.</small></div><div className="field"><label htmlFor="years">Fiscal years</label><input id="years" value={yearInput} onChange={e=>setYearInput(e.target.value)}/><small>Example: FY2025, FY2026</small></div><div className="field"><label htmlFor="basis">Reporting basis</label><select id="basis" value={basis} onChange={e=>setBasis(e.target.value as ReportingBasis)}><option value="consolidated">Consolidated</option><option value="standalone">Standalone</option></select></div><div className="metric-options">{metrics.map(m=><label key={m.key}><input type="checkbox" checked={selectedMetrics.includes(m.key)} onChange={()=>setSelectedMetrics(old=>old.includes(m.key)?old.filter(x=>x!==m.key):[...old,m.key])}/>{m.label}</label>)}</div><button className="product-primary" onClick={()=>void compare()} disabled={compareBusy}>{compareBusy?"Comparing…":"Compare companies ↗"}</button></div>{compareError&&<div className="product-alert" role="alert">{compareError}</div>}{comparison&&<div className="product-table-card"><h2>Financial comparison</h2><p>Original reported currencies and units. Missing figures have not been verified.</p><div className="report-tools"><button className="secondary-button" onClick={()=>downloadComparison(comparison)}>Export CSV</button><button className="secondary-button" onClick={()=>window.print()}>Print / Save PDF</button></div><ComparisonChart key={comparison.research_id} comparison={comparison}/><div className="table-scroll"><table><thead><tr><th>Company</th><th>Fiscal year</th>{comparison.metrics.map(m=><th key={m}>{labelMetric(m)}</th>)}</tr></thead><tbody>{comparison.rows.map((r,i)=><tr key={i}><td><b>{String(r.company)}</b></td><td>{String(r.fiscal_year)}</td>{comparison.metrics.map(m=>{const v=r[m] as {value:string;currency:string;scale_unit:string;evidence_id:string}|null;return <td key={m}>{v?<><b>{formatAmount(v.value)}</b><small>{v.currency} {v.scale_unit}</small><button className="table-source" onClick={async()=>{try{const c=await fetchSourceEvidence(v.evidence_id);void openSource(c);}catch{setCompareError("Source unavailable");}}}>View source ↗</button></>:<span className="unavailable">Not verified</span>}</td>})}</tr>)}</tbody></table></div>{comparison.warnings.map((w,i)=><p key={i} className="answer-warning">{w}</p>)}{comparison.missing_data.length>0&&<p className="answer-warning">{comparison.missing_data.length} requested figures are not yet verified.</p>}</div>}</section>}
+        {view==="library"&&<section className="workspace-section"><div className="section-title"><div><div className="nav-caption">SOURCE MATERIAL</div><h1>Filing library</h1><p>Browse available annual reports, financial data sheets and extracted evidence records.</p></div><button className="secondary-button" onClick={()=>void connect()}>Refresh</button></div>{account&&<form className="product-table-card private-upload" onSubmit={privateUpload}><h2>Add a private filing</h2><p>Only your workspace can access this file. Extracted financial facts require verification.</p><div className="private-fields"><label>PDF<input name="file" type="file" accept=".pdf,application/pdf" required/></label><label>Company<input name="company" required/></label><label>Fiscal year<input name="fiscal_year" defaultValue="FY2026" required/></label><label>Basis<select name="reporting_basis"><option value="consolidated">Consolidated</option><option value="standalone">Standalone</option></select></label><label>Currency<input name="currency" defaultValue="INR" maxLength={3} required/></label><label>Scale<select name="scale_unit">{["unit","thousand","lakh","million","crore","billion"].map(u=><option key={u}>{u}</option>)}</select></label></div><button className="product-primary" disabled={uploadBusy}>{uploadBusy?"Indexing…":"Add filing"}</button>{uploadStatus&&<p role="status">{uploadStatus}</p>}</form>}<div className="product-table-card"><div className="library-toolbar"><h2>{filteredDocs.length} records</h2><input value={librarySearch} onChange={e=>setLibrarySearch(e.target.value)} placeholder="Search company, year or filing…" aria-label="Search filings"/></div>{docsError&&<p role="alert" className="product-alert">{docsError}</p>}<div className="table-scroll"><table><thead><tr><th>Filing</th><th>Fiscal year</th><th>Basis</th><th>Source type</th>{account&&<th>Actions</th>}</tr></thead><tbody>{filteredDocs.map(d=><tr key={d.document_id}><td><div className="filing-title"><span>▤</span><div><b>{d.company}</b><small>{d.filename}</small></div></div></td><td>{d.fiscal_year}</td><td>{d.reporting_basis}</td><td>{d.parser_version.includes("financebench")?"Extracted evidence":d.filename.endsWith(".xlsx")?"Financial datasheet":"PDF filing"}</td>{account&&<td><button className="secondary-button" onClick={()=>void removePrivate(d.document_id)}>Remove</button></td>}</tr>)}</tbody></table>{!filteredDocs.length&&!docsError&&<p className="empty-table">No records match your search.</p>}</div></div></section>}
       </main>
-
-      {(sourceModal || sourceLoading) && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => setSourceModal(null)}
-        >
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 12,
-                marginBottom: 8,
-              }}
-            >
-              <h3 style={{ margin: 0 }} className="mono">
-                {sourceLoading ? "Loading source…" : sourceModal?.evidence_id}
-              </h3>
-              <button className="ghost" type="button" onClick={() => setSourceModal(null)}>
-                Close
-              </button>
-            </div>
-            {sourceModal && (
-              <>
-                <p className="meta mono">
-                  {sourceModal.company} · {sourceModal.fiscal_year} ·{" "}
-                  {sourceModal.reporting_basis} · PDF p.{sourceModal.pdf_page_index}
-                  {sourceModal.printed_page
-                    ? ` (printed p.${sourceModal.printed_page})`
-                    : ""} · {sourceModal.currency}/{sourceModal.scale_unit}
-                </p>
-                <div className="pre-mono">{sourceModal.text}</div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
     </div>
-  );
+    {passwordOpen&&account&&<div className="product-overlay"><form className="product-dialog" onSubmit={updatePassword}><div className="dialog-header"><h2>Change password</h2><button type="button" onClick={()=>{setPasswordOpen(false);setOldPassword("");setNewPassword("");}} aria-label="Close">×</button></div><p>Changing your password signs out all active sessions.</p><label htmlFor="old-password">Current password</label><input id="old-password" type="password" required autoComplete="current-password" value={oldPassword} onChange={e=>setOldPassword(e.target.value)}/><label htmlFor="new-password">New password (12+ characters)</label><input id="new-password" type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={newPassword} onChange={e=>setNewPassword(e.target.value)}/>{passwordError&&<p className="product-alert">{passwordError}</p>}<button className="product-primary" disabled={loginBusy}>Change password</button></form></div>}
+    {keyOpen&&!account&&<div className="product-overlay" onClick={()=>setKeyOpen(false)}><form className="product-dialog" onClick={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();setApiKey(key);setKey("");setKeyOpen(false);setEntries([]);setActive(null);setComparison(null);setDocs([]);void connect();}}><div className="dialog-header"><h2>Workspace access</h2><button type="button" onClick={()=>setKeyOpen(false)} aria-label="Close">×</button></div><p>Enter the access key provided by your workspace operator. Leave blank for an open demo.</p><label htmlFor="key">Access key</label><input id="key" type="password" value={key} onChange={e=>setKey(e.target.value)} autoComplete="off" placeholder="Workspace key"/><button className="product-primary" type="submit">Connect workspace</button></form></div>}
+    {source&&<div className="product-overlay" onClick={()=>setSource(null)}><article className="source-drawer" onClick={e=>e.stopPropagation()}><div className="dialog-header"><div><small>SOURCE RECORD</small><h2>{source.company} · {source.fiscal_year}</h2></div><button onClick={()=>setSource(null)} aria-label="Close source">×</button></div><p>{source.section} · {source.reporting_basis} · {source.currency} {source.scale_unit}</p><p>{source.printed_page?`Printed page ${source.printed_page}`:`PDF index ${source.pdf_page_index}`}</p>{sourceBusy&&<p>Refreshing evidence…</p>}{sourceError&&<p className="answer-warning">{sourceError}</p>}<pre>{source.text}</pre><small className="source-id">{source.evidence_id}</small></article></div>}
+  </div>;
 }

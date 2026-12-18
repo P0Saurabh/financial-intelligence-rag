@@ -132,8 +132,8 @@ class VerificationFinding(BaseModel):
 class ResearchQueryRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     version: RagVersion = RagVersion.V4
-    companies: list[str] | None = None
-    fiscal_years: list[str] | None = None
+    companies: list[str] | None = Field(default=None, max_length=10)
+    fiscal_years: list[str] | None = Field(default=None, max_length=10)
     reporting_basis: ReportingBasis | None = None
     top_k: int = Field(default=5, ge=1, le=20)
     use_llm: bool = False
@@ -149,6 +149,7 @@ class ResearchQueryResponse(BaseModel):
     verification_label: VerificationLabel
     verification_findings: list[VerificationFinding] = Field(default_factory=list)
     citations: list[ChunkEvidence] = Field(default_factory=list)
+    retrieved_evidence_ids: list[str] = Field(default_factory=list)
     calculations: list[CalculationTrace] = Field(default_factory=list)
     retry_count: int = 0
     abstained: bool = False
@@ -160,7 +161,7 @@ class CompareRequest(BaseModel):
     companies: list[str] = Field(min_length=2, max_length=5)
     fiscal_years: list[str] = Field(min_length=1, max_length=5)
     metrics: list[str] = Field(
-        default_factory=lambda: ["revenue", "operating_profit", "net_profit", "debt"]
+        default_factory=lambda: ["revenue", "operating_profit", "net_profit", "debt"], max_length=10
     )
     reporting_basis: ReportingBasis = ReportingBasis.CONSOLIDATED
 
@@ -201,3 +202,8 @@ class HealthResponse(BaseModel):
     qdrant_mode: str
     database_ready: bool
     document_count: int
+    dense_enabled: bool = False
+    langgraph_enabled: bool = False
+    admin_enabled: bool = True
+    auth_required: bool = False
+    saas_mode: bool = False

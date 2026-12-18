@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -25,11 +27,17 @@ class MetadataStore:
             Path(self.db_path).parent.mkdir(parents=True, exist_ok=True)
         self._init_schema()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON;")
-        return conn
+        try:
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON;")
+            conn.execute("PRAGMA busy_timeout = 5000;")
+            with conn:
+                yield conn
+        finally:
+            conn.close()
 
     def _init_schema(self) -> None:
         with self._connect() as conn:
@@ -92,6 +100,12 @@ class MetadataStore:
                     FOREIGN KEY (document_id) REFERENCES documents(document_id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS corpus_version (id INTEGER PRIMARY KEY, revision INTEGER NOT NULL);
+                INSERT OR IGNORE INTO corpus_version VALUES (1, 0);
+                CREATE TRIGGER IF NOT EXISTS chunks_insert_revision AFTER INSERT ON chunks BEGIN UPDATE corpus_version SET revision=revision+1 WHERE id=1; END;
+                CREATE TRIGGER IF NOT EXISTS chunks_update_revision AFTER UPDATE ON chunks BEGIN UPDATE corpus_version SET revision=revision+1 WHERE id=1; END;
+                CREATE TRIGGER IF NOT EXISTS chunks_delete_revision AFTER DELETE ON chunks BEGIN UPDATE corpus_version SET revision=revision+1 WHERE id=1; END;
+
                 CREATE TABLE IF NOT EXISTS research_runs (
                     research_id TEXT PRIMARY KEY,
                     version TEXT NOT NULL,
@@ -102,6 +116,21 @@ class MetadataStore:
                 """
             )
 
+    def chunk_count(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+
+    def corpus_revision(self) -> int:
+        with self._connect() as conn:
+            return int(conn.execute("SELECT revision FROM corpus_version WHERE id=1").fetchone()[0])
+
+    def ingest_atomic(self, doc, chunks, facts):
+        with self._connect() as conn:
+            self.upsert_document(doc, connection=conn)
+            self.add_chunks(chunks, connection=conn)
+            self.add_facts(facts, connection=conn)
+        return doc
+
     def get_by_checksum(self, sha256_checksum: str) -> DocumentMetadata | None:
         with self._connect() as conn:
             row = conn.execute(
@@ -109,8 +138,8 @@ class MetadataStore:
             ).fetchone()
         return self._row_to_document(row) if row else None
 
-    def upsert_document(self, doc: DocumentMetadata) -> DocumentMetadata:
-        with self._connect() as conn:
+    def upsert_document(self, doc: DocumentMetadata, connection=None) -> DocumentMetadata:
+        with nullcontext(connection) if connection is not None else self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO documents (
@@ -161,12 +190,15 @@ class MetadataStore:
     def delete_document(self, document_id: str) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM documents WHERE document_id = ?", (document_id,))
-        return cur.rowcount > 0
+            if cur.rowcount > 0:
+                # Research results embed source text; purge cached runs on deletion.
+                conn.execute("DELETE FROM research_runs")
+            return cur.rowcount > 0
 
-    def add_chunks(self, chunks: list[ChunkEvidence]) -> None:
+    def add_chunks(self, chunks: list[ChunkEvidence], connection=None) -> None:
         if not chunks:
             return
-        with self._connect() as conn:
+        with nullcontext(connection) if connection is not None else self._connect() as conn:
             conn.executemany(
                 """
                 INSERT OR REPLACE INTO chunks (
@@ -215,10 +247,10 @@ class MetadataStore:
                 rows = conn.execute("SELECT * FROM chunks").fetchall()
         return [self._row_to_chunk(r) for r in rows]
 
-    def add_facts(self, facts: list[FinancialFact]) -> None:
+    def add_facts(self, facts: list[FinancialFact], connection=None) -> None:
         if not facts:
             return
-        with self._connect() as conn:
+        with nullcontext(connection) if connection is not None else self._connect() as conn:
             conn.executemany(
                 """
                 INSERT OR REPLACE INTO financial_facts (
@@ -307,6 +339,11 @@ class MetadataStore:
                 """,
                 (research_id, version, question, json.dumps(response_dict)),
             )
+
+    def list_research_runs(self) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute("SELECT response_json FROM research_runs ORDER BY created_at DESC, rowid DESC LIMIT 100").fetchall()
+        return [json.loads(row["response_json"]) for row in reversed(rows)]
 
     def get_research_run(self, research_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

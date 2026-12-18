@@ -58,6 +58,12 @@ def validate_ingest_url(
     if not parsed.hostname:
         raise ValidationError("URL is missing a valid hostname.")
 
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValidationError("Invalid URL port.") from exc
+    if parsed.username or parsed.password or port not in (None, 443):
+        raise ValidationError("Credentials and nonstandard ports are not allowed in ingestion URLs.")
     hostname = parsed.hostname.lower()
     if hostname not in allowed_domains:
         raise ValidationError(

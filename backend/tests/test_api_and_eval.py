@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from app.core.config import Settings
 from app.main import create_app
+from fastapi.testclient import TestClient
+
 from evaluation.metrics.answers import (
     abstention_precision_recall,
     citation_coverage,
@@ -60,20 +60,28 @@ def test_api_health_upload_dedupe_and_delete(tmp_path: Path):
     )
     assert r_bad.status_code == 400
 
+    import pymupdf
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((72, 72), "Revenue from operations: 100 crore. Annual financial report FY2025.")
+        valid_pdf = pdf.tobytes()
+
     # Valid upload succeeds
     r_ok = client.post(
         "/api/documents/upload",
         data={"company": "TCS", "fiscal_year": "FY2025", "ticker": "TCS"},
-        files={"file": ("tcs_fy25.pdf", b"%PDF-1.7 minimal", "application/pdf")},
+        files={"file": ("tcs_fy25.pdf", valid_pdf, "application/pdf")},
     )
     assert r_ok.status_code == 201
     doc_id = r_ok.json()["document_id"]
+    assert r_ok.json()["page_count"] == 1
+    assert app.state.store.list_chunks(doc_id)
 
     # Duplicate upload rejected
     r_dup = client.post(
         "/api/documents/upload",
         data={"company": "TCS", "fiscal_year": "FY2025"},
-        files={"file": ("tcs_fy25_copy.pdf", b"%PDF-1.7 minimal", "application/pdf")},
+        files={"file": ("tcs_fy25_copy.pdf", valid_pdf, "application/pdf")},
     )
     assert r_dup.status_code == 409
 

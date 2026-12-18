@@ -16,11 +16,51 @@ from app.schemas.documents import ChunkEvidence
 
 _STOPWORDS = frozenset(
     {
-        "a", "an", "and", "are", "as", "at", "be", "by", "did", "do", "does",
-        "for", "from", "give", "has", "have", "how", "in", "is", "it", "its",
-        "much", "of", "on", "or", "per", "please", "provide", "relying",
-        "response", "shown", "that", "the", "their", "this", "to", "using",
-        "was", "were", "what", "which", "who", "with", "year", "years",
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "give",
+        "has",
+        "have",
+        "how",
+        "in",
+        "is",
+        "it",
+        "its",
+        "much",
+        "of",
+        "on",
+        "or",
+        "per",
+        "please",
+        "provide",
+        "relying",
+        "response",
+        "shown",
+        "that",
+        "the",
+        "their",
+        "this",
+        "to",
+        "using",
+        "was",
+        "were",
+        "what",
+        "which",
+        "who",
+        "with",
+        "year",
+        "years",
     }
 )
 
@@ -42,9 +82,7 @@ class LightweightReranker:
             return candidates[:top_k]
 
         q_set = set(q_tokens)
-        q_bigrams = {
-            (q_tokens[i], q_tokens[i + 1]) for i in range(len(q_tokens) - 1)
-        }
+        q_bigrams = {(q_tokens[i], q_tokens[i + 1]) for i in range(len(q_tokens) - 1)}
 
         # Compute IDF over candidate pool so rare company/metric terms dominate
         n_docs = len(candidates)
@@ -57,8 +95,7 @@ class LightweightReranker:
                 df[t] += 1
 
         idf_map = {
-            t: math.log(1.0 + (n_docs - df.get(t, 0) + 0.5) / (df.get(t, 0) + 0.5))
-            for t in q_set
+            t: math.log(1.0 + (n_docs - df.get(t, 0) + 0.5) / (df.get(t, 0) + 0.5)) for t in q_set
         }
         total_idf = sum(idf_map.values()) or 1.0
 
@@ -74,16 +111,35 @@ class LightweightReranker:
 
             bigram_score = 0.0
             if q_bigrams and len(doc_toks) >= 2:
-                doc_bigrams = {
-                    (doc_toks[i], doc_toks[i + 1]) for i in range(len(doc_toks) - 1)
-                }
+                doc_bigrams = {(doc_toks[i], doc_toks[i + 1]) for i in range(len(doc_toks) - 1)}
                 bigram_score = len(q_bigrams & doc_bigrams) / len(q_bigrams)
 
             norm_base = raw_score / max_raw
             combined = 0.65 * norm_base + 0.25 * idf_coverage + 0.10 * bigram_score
-            rescored.append(
-                (combined, chunk.model_copy(update={"score": round(combined, 6)}))
-            )
+            rescored.append((combined, chunk.model_copy(update={"score": round(combined, 6)})))
 
         rescored.sort(key=lambda item: item[0], reverse=True)
         return [chunk for _, chunk in rescored[:top_k]]
+
+
+class CrossEncoderReranker:
+    """Optional learned reranking with explicit lexical fallback."""
+
+    def __init__(self, model_name: str, device: str = "cpu"):
+        self.model_name, self.device = model_name, device
+        self.model = None
+        self.fallback = LightweightReranker()
+
+    def rerank(self, query, candidates, top_k=5):
+        if not candidates:
+            return []
+        try:
+            from sentence_transformers import CrossEncoder
+
+            if self.model is None:
+                self.model = CrossEncoder(self.model_name, device=self.device)
+            scores = self.model.predict([(query, c.text) for c in candidates])
+            ranked = sorted(zip(scores, candidates), key=lambda x: float(x[0]), reverse=True)
+            return [c.model_copy(update={"score": float(score)}) for score, c in ranked[:top_k]]
+        except (ImportError, OSError, RuntimeError, ValueError):
+            return self.fallback.rerank(query, candidates, top_k)

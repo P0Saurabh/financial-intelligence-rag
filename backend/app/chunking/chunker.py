@@ -189,7 +189,7 @@ def chunk_section_and_table_aware(
             header = " | ".join(str(cell).strip() for cell in table[0])
             table_id = f"{doc.document_id}:p{page.pdf_page_index}:tbl{t_idx}"
             rows_text = [
-                f" | ".join(str(cell).strip() for cell in row)
+                " | ".join(str(cell).strip() for cell in row)
                 for row in table[1:]
                 if any(str(cell).strip() for cell in row)
             ]

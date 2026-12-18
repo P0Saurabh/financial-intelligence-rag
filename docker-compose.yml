@@ -1,33 +1,46 @@
-# Optional local Docker Compose stack (zero paid services).
-# During development on 16 GB RAM laptops, run Qdrant embedded + SQLite
-# directly via `.env` (`QDRANT_MODE=local`) to save background RAM.
-
+# Production profile: private workspace by default. No secret is exposed to browser build.
 services:
-  qdrant:
-    image: qdrant/qdrant:latest
-    container_name: finrag-qdrant
-    ports:
-      - "6333:6333"
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: ${OMNIFEX_ENV_FILE:-.env}
+    environment:
+      APP_ENV: production
+      DATABASE_URL: sqlite:////app/data/processed/metadata.db
+      DATA_RAW_DIR: /app/data/raw
+      SAAS_DATA_DIR: /app/data/tenants
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
     volumes:
-      - ./data/indexes/qdrant_docker:/qdrant/storage
+      - ${DATA_VOLUME:-./data}:/app/data
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+  frontend:
+    build:
+      context: frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    environment:
+      OMNIFEX_UI_SURFACE: customer
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - backend
     restart: unless-stopped
 
-  backend:
-    image: python:3.12-slim
-    container_name: finrag-backend
-    working_dir: /app/backend
-    volumes:
-      - ./:/app
+  operator:
+    profiles: [operator]
+    build:
+      context: frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+        NEXT_PUBLIC_CUSTOMER_URL: ${NEXT_PUBLIC_CUSTOMER_URL:-http://localhost:3000}
     environment:
-      - QDRANT_MODE=remote
-      - QDRANT_URL=http://qdrant:6333
-      - OLLAMA_BASE_URL=http://host.docker.internal:11434
-      - PYTHONPATH=/app/backend:/app
-    command: >
-      sh -c "pip install --no-cache-dir -e . &&
-             uvicorn app.main:app --host 0.0.0.0 --port 8000"
+      OMNIFEX_UI_SURFACE: operator
     ports:
-      - "8000:8000"
+      - "127.0.0.1:3001:3000"
     depends_on:
-      - qdrant
+      - backend
     restart: unless-stopped

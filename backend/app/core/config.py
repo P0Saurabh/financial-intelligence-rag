@@ -66,8 +66,17 @@ class Settings(BaseSettings):
         default="www.sec.gov,www.tcs.com,www.infosys.com,www.wipro.com"
     )
     enable_admin_endpoints: bool = True
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001"
+    saas_mode: bool = False
+    saas_data_dir: Path = Path("./data/tenants")
+    saas_seed_db: Path | None = None
+    public_readonly_demo: bool = False
+    enable_dense: bool = False
+    enable_langgraph: bool = False
+    enable_cross_encoder: bool = False
+    omnifex_admin_key: str = ""
     omnifex_api_key: str = ""  # Empty = open local dev; set in env for protected deploy
-    rate_limit_per_minute: int = 60
+    rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
 
     @property
     def allowed_domains_set(self) -> set[str]:

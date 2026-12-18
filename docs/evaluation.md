@@ -59,6 +59,17 @@ All four system versions (**V1, V2, V3, V4**) must be evaluated under controlled
 
 > **Honest diagnostic finding:** Replacing the unweighted token-overlap fallback reranker with an IDF-weighted, stopword-aware, bigram reranker recovered **+6.56 pp Recall@5** (`0.5322 → 0.5978`), **+0.0537 MRR**, and **+0.0604 nDCG@5**. Pure BM25 (`V1`) still slightly leads (`0.6111` Recall@5) because lexical heuristics lack semantic understanding — justifying a true cross-encoder (`bge-reranker-base`) + dense embeddings (`bge-m3`) on the upcoming RTX 5050 laptop. Full-corpus PDF retrieval, live LLM numerical accuracy, citation precision, and abstention metrics remain **Pending**.
 
+**Latest run (18 December 2026) — Track: `financebench_extracted_pages_corpus_filters`** (`150` real FinanceBench questions, cached BM25 + corpus-aware company/year filters, no dense model/cross-encoder/LLM):
+
+| Version | Recall@5 | MRR | nDCG@5 | p95 Latency |
+|---|---:|---:|---:|---:|
+| **V1** | **0.8678** | 0.6442 | 0.6970 | 9.25 ms |
+| **V2** | 0.8656 | **0.6630** | **0.7075** | 10.58 ms |
+| **V3** | 0.8656 | **0.6630** | **0.7075** | 12.86 ms |
+| **V4** | 0.8656 | **0.6630** | **0.7075** | 12.08 ms |
+
+> Note: This diagnostic uses corpus-aware company/year filters on the isolated extracted-page corpus (`precision_at_5`: `0.2173` on V1). It is not directly comparable to the unfiltered Dec 13 run, is not a full-PDF retrieval test, and does not measure final answer accuracy.
+
 ---
 
 ## 4. Planned Ablations
@@ -97,3 +108,16 @@ Every evaluated query must save a structured record (`evaluation/results/`):
 | `citation_mismatch` | Cited page/chunk does not contain the stated fact |
 | `false_abstention` | Refused a question that actually had sufficient evidence |
 | `missed_abstention` | Answered an unanswerable / noncomparable question |
+
+## 18 December 2026 audit rerun — extracted evidence pages only
+
+The corrected runner builds a temporary FinanceBench-only corpus from the existing database and records retrieval IDs separately from structured operand citations. Plan now recognizes corpus company names and four-digit years. This is a diagnostic on a selected evidence-page corpus (150 questions), not full filings, and is not directly comparable to the historical results above. No live LLM/dense embeddings or cross-encoder were used.
+
+| Version | Recall@5 | Precision@5 | MRR | nDCG@5 | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| V1 | .8678 | .2173 | .6442 | .6970 | 9.25 |
+| V2 | .8656 | .2160 | .6630 | .7075 | 10.58 |
+| V3 | .8656 | .2160 | .6630 | .7075 | 12.86 |
+| V4 | .8656 | .2160 | .6630 | .7075 | 12.08 |
+
+The strict pipeline abstains on unreviewed extracted facts; these numbers must not be interpreted as answer accuracy. Full-document retrieval, reviewed numerical answer evaluation and live ML integration benchmarks remain pending. See `evaluation/results/*_20261218T14425*Z.json`.
