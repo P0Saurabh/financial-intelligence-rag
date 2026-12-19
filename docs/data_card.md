@@ -15,7 +15,10 @@
 | **T2-RAGBench** | Hybrid text & table QA benchmark | Candidate large-scale hybrid evaluation (verify license/access) | https://huggingface.co/datasets/G4KMU/t2-ragbench |
 | **FinQA** | Financial numerical reasoning & programs | Secondary candidate for calculation/program verification | https://github.com/czyssrs/FinQA |
 | **TAT-QA** | Hybrid text & table financial QA | Secondary candidate for table + text numerical QA | https://github.com/NExTplusplus/TAT-QA |
-| **SEC EDGAR** | Public US filings (10-K / 10-Q) | Optional US reference corpus / expansion | https://www.sec.gov/edgar/search/ |
+| **DocFinQA** | Long-context SEC filings + numerical QA (`MIT`) | Full-document retrieval benchmark candidate | https://huggingface.co/datasets/kensho/DocFinQA |
+| **MultiHiertt** | Multi-hierarchical financial tables + text (`MIT`) | Calculator & table reasoning stress test | https://huggingface.co/datasets/yilunzhao/MultiHiertt |
+| **ConvFinQA** | Multi-turn conversational financial QA | Multi-turn reasoning reference | https://github.com/TorontoNLP/ConvFinQA |
+| **SEC EDGAR (XBRL API)** | Official US Form `10-K` / `20-F` JSON API | Structured multi-year facts (`Infosys`, `Wipro`, US peers) | https://data.sec.gov/api/xbrl/companyfacts/ |
 
 ---
 
@@ -56,15 +59,18 @@ Every ingested PDF must store:
 | Source | Link Verified? | License Checked? | Sample Downloaded? | Notes / Blockers |
 |---|---|---|---|---|
 | TCS Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | **FY2026 ingested** (`360` pp, `5,889` chunks, `36` regex candidates) + **`Q2FY27` Excel datasheet (`64` gold IFRS facts, `FY2011–FY2026`)** | `INR crore` (PDF) / `INR million` (datasheet); add FY24/FY25 PDFs |
-| Infosys Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | Pending | Official annual reports page verified |
+| Infosys Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | PDF pending (manual browser download: `infosys-ar-26.pdf`) | Automated fetch blocked by Akamai (`Access Denied`); **SEC 20-F XBRL ingested below** |
 | Wipro Annual Reports (3 FYs) | Yes | Yes (no git redistribution) | **FY2026 ingested** (`548` pp, `8,415` chunks, `47` regex candidates + **`6` reviewed IFRS facts** from p.422 / PDF idx `395`) | `INR million` (normalized vs TCS `crore`); add FY24/FY25 PDFs |
 | FinanceBench | Yes | Yes (150-Q sample non-commercial) | **Yes (`150` Qs / `84` docs / `189` pp ingested)** | **Primary benchmark**; full 10k+ is commercial |
 | T2-RAGBench | Yes | Yes (`CC-BY-4.0`) | Pending | Optional larger hybrid QA expansion |
 | FinQA | Yes | Yes (`MIT` code) | Pending | **Secondary numerical dataset** |
 | TAT-QA | Yes | Yes (`MIT` code, `CC-BY-4.0` data) | Pending | Alternative hybrid text+table QA |
-| SEC EDGAR | Yes | Public US filings | Optional | US reference corpus / stretch |
+| DocFinQA | Yes | Yes (`MIT`) | Pending | Full-length SEC filing retrieval benchmark |
+| MultiHiertt | Yes | Yes (`MIT`) | Pending | Multi-table numerical reasoning stress test |
+| ConvFinQA | Yes | Verify repo card | Pending | Multi-turn conversational financial QA |
+| SEC EDGAR (`20-F` XBRL API) | Yes | Public US filings | **Yes — `Infosys` (`12` facts, `sha256: 31895403c138969e...`) & `Wipro` (`16` facts, `sha256: d2b5494c81fc63cc...`)** | Fetched via `scripts/fetch_sec_edgar_facts.py` (`USD`, `FY2022–FY2025`, Form `20-F`) |
 
-> **Current local database total (18 Dec 2026):** `87` document records, `14,567` indexed chunks, `153` structured facts (`64` TCS official-datasheet facts, `6` reviewed Wipro IFRS facts, `83` regex-extracted candidates requiring source review via `scripts/review_fact.py` or `/admin`). Not committed to Git.
+> **Current local database total (19 Dec 2026):** `89` document records, `14,595` indexed chunks, `181` structured facts (`64` TCS official-datasheet facts, `6` reviewed Wipro IFRS facts, `28` SEC EDGAR `20-F` XBRL facts for Infosys/Wipro, `83` regex-extracted candidates requiring source review via `scripts/review_fact.py` or `/admin`). Not committed to Git.
 
 ---
 
