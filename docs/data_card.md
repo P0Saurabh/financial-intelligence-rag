@@ -68,9 +68,9 @@ Every ingested PDF must store:
 | DocFinQA | Yes | Yes (`MIT`) | Pending | Full-length SEC filing retrieval benchmark |
 | MultiHiertt | Yes | Yes (`MIT`) | Pending | Multi-table numerical reasoning stress test |
 | ConvFinQA | Yes | Verify repo card | Pending | Multi-turn conversational financial QA |
-| SEC EDGAR (`20-F` XBRL API) | Yes | Public US filings | **Yes — `Infosys` (`12` facts, `sha256: 31895403c138969e...`) & `Wipro` (`16` facts, `sha256: d2b5494c81fc63cc...`)** | Fetched via `scripts/fetch_sec_edgar_facts.py` (`USD`, `FY2022–FY2025`, Form `20-F`) |
+| SEC EDGAR (`10-K` / `20-F` XBRL API) | Yes | Public US filings | **Yes — `58` of `60` major global companies ingested (`1,071` annual facts, `FY2021+`, `USD`)** | Fetched via `scripts/fetch_sec_bulk.py`; includes `INFY`, `WIT`, `AAPL`, `MSFT`, `NVDA`, `GOOGL`, `AMZN`, `META`, `JPM`, `JNJ`, `WMT`, etc. (`GIB` & `XOM` returned 0 matching tags) |
 
-> **Current local database total (19 Dec 2026):** `89` document records, `14,595` indexed chunks, `181` structured facts (`64` TCS official-datasheet facts, `6` reviewed Wipro IFRS facts, `28` SEC EDGAR `20-F` XBRL facts for Infosys/Wipro, `83` regex-extracted candidates requiring source review via `scripts/review_fact.py` or `/admin`). Not committed to Git.
+> **Current local database total (19 Dec 2026):** `145` document records, `77` unique companies, `15,638` indexed chunks, `1,224` structured facts (`64` TCS official-datasheet facts, `6` reviewed Wipro IFRS facts, `1,071` SEC EDGAR `10-K`/`20-F` XBRL facts, `83` regex-extracted candidates requiring source review via `scripts/review_fact.py` or `/admin`). Not committed to Git.
 
 ---
 
