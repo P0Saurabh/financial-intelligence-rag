@@ -1,54 +1,47 @@
 # API Reference — Omnifex AI
 
 **Base URL (local):** `http://localhost:8000`  
-**Interactive OpenAPI / Swagger UI:** `http://localhost:8000/docs`  
-**Format:** JSON (`application/json`) except PDF upload (`multipart/form-data`)
+**Live OpenAPI / Swagger UI:** `http://localhost:8000/docs`  
+**Content types:** `application/json` (default) and `multipart/form-data` (PDF upload)
+
+This reference matches the live route definitions in `backend/app/api/routes.py` and the middleware in `backend/app/main.py`.
 
 ---
 
-## Global Headers & Security
+## 1. Authentication, Headers & Concurrency
 
-| Header | Direction | Behavior |
+Omnifex AI supports three runtime modes controlled by environment variables: **Legacy/Private**, **Public Read-Only Demo** (`PUBLIC_READONLY_DEMO=true`), and **Customer Workspace Pilot** (`SAAS_MODE=true`).
+
+| Header | Scope | Description |
 |---|---|---|
-| `X-API-Key` | Request | Required on all routes except `/api/health`, `/docs`, `/redoc`, `/openapi.json` **when `OMNIFEX_API_KEY` is set**. Verified via constant-time `secrets.compare_digest`. |
-| `X-Request-ID` | Request / Response | Echoed if supplied, otherwise generated (`req_<hex>`) for log correlation. |
-| `X-Content-Type-Options` | Response | `nosniff` |
-| `X-Frame-Options` | Response | `DENY` |
-| `Referrer-Policy` | Response | `strict-origin-when-cross-origin` |
-| `Cache-Control` | Response | `no-store` on all `/api/*` paths. |
-| `Retry-After` | Response (`429`) | Seconds to wait when exceeding `RATE_LIMIT_PER_MINUTE` (default `60/min` per IP). |
+| `X-API-Key` | Customer / legacy | Required on protected routes when `OMNIFEX_API_KEY` is set (constant-time `secrets.compare_digest`). Public paths: `/api/health`, `/docs`, `/redoc`, `/openapi.json`. |
+| `Authorization: Bearer <token>` | SaaS pilot | Session token returned by `POST /api/auth/login` (12h TTL, stored only as SHA-256 hash in `accounts.sqlite3`). |
+| `X-Admin-Key` | Operator (`/api/admin/*`, writes) | Required when `OMNIFEX_ADMIN_KEY` is set (mandatory and distinct from `OMNIFEX_API_KEY` in `production` when `ENABLE_ADMIN_ENDPOINTS=true`). |
+| `X-Request-ID` | Request / Response | Echoed if provided, otherwise generated (`req_<hex>`). |
 
-### Standard Error Codes
-- `400 Bad Request` — Invalid PDF signature/extension, file size exceeded, or disallowed/non-HTTPS ingestion URL.
-- `401 Unauthorized` — Missing or invalid `X-API-Key` (when configured).
-- `404 Not Found` — Document, research run, or evidence chunk ID does not exist.
-- `409 Conflict` — Duplicate upload detected by SHA-256 checksum.
-- `429 Too Many Requests` — Rate limit exceeded.
+**Standard response headers:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Cache-Control: no-store` on `/api/*`.
+
+### Error Codes
+- `400 Bad Request` — Invalid PDF signature/extension, file size exceeded, disallowed/non-HTTPS URL, or incorrect current password.
+- `401 Unauthorized` — Missing/invalid `X-API-Key`, Bearer session, or sign-in required in SaaS mode.
+- `403 Forbidden` — Operator console disabled, missing/invalid `X-Admin-Key`, or personal workspace required.
+- `404 Not Found` — Missing document, research run, evidence chunk, account, or pending fact; or account mode disabled / history disabled in public demo.
+- `409 Conflict` — Duplicate PDF checksum or existing account email.
+- `422 Unprocessable Entity` — Invalid company/`FY####`/currency/scale, unparseable PDF, or approving a fact without `source_checked: true` and matching provenance.
+- `429 Too Many Requests` — Per-IP sliding-window rate limit exceeded (`Retry-After` header) **or** both concurrent query slots busy (`BoundedSemaphore(2)`).
 
 ---
 
-## Endpoints
+## 2. Health & Research Endpoints
 
 ### `GET /api/health`
-Public health check (exempt from auth & rate limiting).
+Public liveness and capability summary. Does not reveal private corpus counts to unauthenticated callers in SaaS mode.
 
-```json
-{
-  "status": "ok",
-  "app_version": "0.1.0",
-  "ollama_configured_model": "qwen2.5:3b",
-  "embedding_model": "BAAI/bge-small-en-v1.5",
-  "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
-  "qdrant_mode": "local",
-  "database_ready": true,
-  "document_count": 87
-}
-```
+Returns: `status`, `app_version`, `ollama_configured_model`, `embedding_model`, `reranker_model`, `qdrant_mode`, `database_ready`, `document_count`, `dense_enabled`, `langgraph_enabled`, `admin_enabled`, `auth_required`, `saas_mode`.
 
 ### `POST /api/research/query`
-Runs the Omnifex AI pipeline (`V1`–`V4`) with automatic typo normalization, metadata filtering, retrieval, gold-fact precedence, deterministic `Decimal` calculations, and programmatic citation verification.
+Executes the research pipeline (`V1`–`V4`) with bounded concurrency (`2` slots). In SaaS mode, increments the account's query counter and persists history inside that account's isolated SQLite database. If `ENABLE_LANGGRAPH=true` and `version == "V4"`, invokes the compiled LangGraph app.
 
-**Request Body:**
 ```json
 {
   "question": "What was TCS revenue growth and operating margin?",
@@ -57,44 +50,76 @@ Runs the Omnifex AI pipeline (`V1`–`V4`) with automatic typo normalization, me
   "fiscal_years": null,
   "reporting_basis": "consolidated",
   "top_k": 5,
-  "use_llm": true
+  "use_llm": false
 }
 ```
 
-**Response Highlights:**
-- `verification_label`: `supported` | `conflicting` | `insufficient` | `noncomparable`
-- `abstained`: `true` when query is out-of-scope (investment advice) or lacks verified evidence
-- `calculations`: exact `Decimal` traces with `formula_name`, `expression`, `result`, `unit`, and `operands[].evidence_id`
-- `citations`: ranked `ChunkEvidence[]` with `pdf_page_index` (0-based), nullable `printed_page`, `currency`, `scale_unit`, and `reporting_basis`
+Key response fields: `research_id`, `version`, `intent`, `subqueries`, `answer`, `verification_label` (`supported` | `conflicting` | `insufficient` | `noncomparable`), `verification_findings`, `citations`, `calculations`, `retry_count`, `abstained`, `warnings`, `latency_ms`.
 
 ### `POST /api/research/compare`
-Structured side-by-side comparison across companies and fiscal years using `financial_facts`. Explicitly lists missing cells in `missing_data` instead of interpolating or guessing.
+Side-by-side comparison across companies/years/metrics using only **deduplicated, source-verified facts** (`fact_matches_source`). Missing cells are returned as `null` and listed in `missing_data`. Mixed currencies emit a warning instead of converting silently.
+
+### `GET /api/research/runs`
+Lists saved research runs inside the authenticated customer's personal workspace (**SaaS mode only**; returns `403` otherwise).
 
 ### `GET /api/research/{research_id}`
-Retrieves a previously executed research run and full trace from SQLite.
+Returns a saved research run JSON by ID. Disabled (`404`) when `PUBLIC_READONLY_DEMO=true`.
 
 ### `GET /api/sources/{evidence_id}`
-Returns the full stored evidence excerpt and provenance metadata for any citation ID.
-
-### `POST /api/documents/upload`
-`multipart/form-data` PDF upload with fields: `file`, `company`, `fiscal_year`, `ticker` (optional), `reporting_basis` (`consolidated` | `standalone`), `currency`, `scale_unit`.
-Validates `%PDF-` magic bytes, extension, max size (`MAX_UPLOAD_MB`), and SHA-256 deduplication (`409` on duplicate).
-
-### `POST /api/documents/ingest`
-Validates an official HTTPS URL against `ALLOWED_INGEST_DOMAINS` and SSRF IP blocklists (requires `ENABLE_ADMIN_ENDPOINTS=true`).
-
-### `GET /api/documents` | `GET /api/documents/{id}` | `DELETE /api/documents/{id}`
-List, inspect, or delete documents. `DELETE` removes the raw PDF plus cascades to all child chunks and financial facts via SQLite foreign keys.
-
-### `POST /api/evaluation/run` | `GET /api/evaluation/results`
-`GET /api/evaluation/results` returns genuine recorded JSON evaluation files from `evaluation/results/`. Heavy benchmark runs are executed offline via `scripts/run_financebench_eval.py`.
+Returns the full `ChunkEvidence` record and provenance metadata for an evidence ID inside the active workspace.
 
 ---
 
-## Quick PowerShell Example
+## 3. Document Endpoints
+
+| Method | Path | Auth | Behavior |
+|---|---|---|---|
+| `GET` | `/api/documents` | Workspace / API key | List indexed documents in active workspace. |
+| `GET` | `/api/documents/{document_id}` | Workspace / API key | Fetch metadata for one document. |
+| `POST` | `/api/documents/upload` | Customer session (SaaS) or Operator (`X-Admin-Key`) | `multipart/form-data` (`file`, `company`, `fiscal_year` as `FY####`, optional `ticker`, `reporting_basis`, 3-letter `currency`, valid `scale_unit`). Bounded read, `%PDF-` signature check, SHA-256 dedupe, PyMuPDF parse, chunking, fact extraction, atomic SQLite ingest; deletes temp file on failure. |
+| `POST` | `/api/documents/ingest` | Operator (`X-Admin-Key`) | Validates an official HTTPS URL against `ALLOWED_INGEST_DOMAINS` (validation only; no automatic remote download). |
+| `DELETE` | `/api/documents/{document_id}` | Customer session (SaaS) or Operator (`X-Admin-Key`) | Deletes document, cascades child chunks/facts, clears research snapshots, and deletes raw PDF file. |
+
+---
+
+## 4. Customer Auth Endpoints (SaaS Mode)
+
+Return `404` when `SAAS_MODE=false`.
+
+| Method | Path | Body / Headers | Behavior |
+|---|---|---|---|
+| `POST` | `/api/auth/login` | `{ email, password }` | Returns `{ token }` (12h session TTL). |
+| `GET` | `/api/auth/me` | `Authorization: Bearer <token>` | Returns active account summary (never password hash/salt). |
+| `POST` | `/api/auth/logout` | `Authorization: Bearer <token>` | Revokes the session token. |
+| `POST` | `/api/auth/password` | `{ current_password, new_password }` (`min_length=12`) | Updates salted PBKDF2-HMAC-SHA256 hash and revokes **all** sessions for that account. |
+
+---
+
+## 5. Operator / Admin Endpoints (`/api/admin/*` & `/api/evaluation/*`)
+
+All require `ENABLE_ADMIN_ENDPOINTS=true` and valid `X-Admin-Key` (when configured; mandatory in production).
+
+| Method | Path | Behavior |
+|---|---|---|
+| `GET` | `/api/admin/overview` | Returns root workspace counts (`document_count`, `chunk_count`, `fact_count`, `pending_review`) and active feature flags. Never reads customer SaaS corpora. |
+| `GET` | `/api/admin/accounts` | Lists provisioned customer accounts (metadata & query counts only). |
+| `POST` | `/api/admin/accounts` | Creates a new customer workspace (`{ email, workspace, password }` with `min_length=12`); optionally seeds from curated `SAAS_SEED_DB` (documents/chunks/facts only — zero research history). |
+| `PATCH` | `/api/admin/accounts/{account_id}` | Enables/disables an account (`{ active: bool }`); disabling immediately revokes all sessions. |
+| `GET` | `/api/admin/facts/pending` | Lists up to 100 pending `regex_extracted` facts alongside their source chunk. |
+| `POST` | `/api/admin/facts/{fact_id}/review` | Approves (`{ approved: true, source_checked: true }`) or rejects (`{ approved: false }`) a pending fact. Approval re-checks `fact_matches_source`. |
+| `POST` | `/api/evaluation/run` | Placeholder instructing operators to run `evaluation/experiments/runner.py` offline. |
+| `GET` | `/api/evaluation/results` | Returns recorded JSON files from `evaluation/results/`. |
+
+---
+
+## 6. Quick PowerShell Smoke Check
 
 ```powershell
+# Public health check
+Invoke-RestMethod "http://localhost:8000/api/health"
+
+# Research query (legacy local dev mode)
 Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/research/query" `
   -ContentType "application/json" `
-  -Body '{"question":"Who are you?","version":"V4","use_llm":false}'
+  -Body '{"question":"What was TCS revenue growth and operating margin?","version":"V4","companies":["TCS"],"use_llm":false}'
 ```

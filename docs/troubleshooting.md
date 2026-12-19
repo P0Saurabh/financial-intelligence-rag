@@ -33,3 +33,13 @@ Real issues encountered on Windows and their exact verified fixes.
 
 ### 7. Large PDFs or Excel files showing up in `git status`
 - **Fix:** Keep raw documents inside `data/raw/` (already gitignored). Root `*.pdf`, `*.xlsx`, and `*.xls` are also ignored in `.gitignore`.
+
+### 8. Production startup fails with `RuntimeError`
+- **`Production requires OMNIFEX_API_KEY...`** — Set a ≥32-char `OMNIFEX_API_KEY`, or explicitly enable `PUBLIC_READONLY_DEMO=true` or `SAAS_MODE=true`.
+- **`Production operator endpoints require a separate admin key...`** — Set a distinct ≥32-char `OMNIFEX_ADMIN_KEY` (different from `OMNIFEX_API_KEY`), or set `ENABLE_ADMIN_ENDPOINTS=false`.
+- **`SaaS requires a separate operator key...`** — When `SAAS_MODE=true`, keep `PUBLIC_READONLY_DEMO=false`, `ENABLE_ADMIN_ENDPOINTS=true`, set `OMNIFEX_ADMIN_KEY`, and leave `ENABLE_DENSE`, `ENABLE_LANGGRAPH`, and `ENABLE_CROSS_ENCODER` `false`.
+- **`SAAS_SEED_DB must be a separate curated public-only export...`** — Point `SAAS_SEED_DB` to an export created by `scripts/prepare_demo.py`, outside `data/tenants/`.
+
+### 9. `/admin` returns `404` or `429 Research engine busy`
+- **`/admin` returns `404`:** Frontend is running with `OMNIFEX_UI_SURFACE=customer`. Use `combined` (local default) or the separate `operator` frontend host.
+- **`429 Research engine busy; retry shortly.`:** Both concurrent query slots (`BoundedSemaphore(2)`) are active — wait briefly and retry.

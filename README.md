@@ -75,14 +75,16 @@ This diagnostic uses corpus-aware company/year filters and an isolated extracted
 ## Deployment and documentation
 
 - [Deployment guide](docs/deployment.md): private and public read-only modes, Docker packaging, configuration, data isolation and staging checklist.
+- [Architecture specification](docs/architecture.md): modules, deployment modes, fail-closed invariants, split UI and CLI scripts.
+- [API reference](docs/api_reference.md): complete live REST contract (health, research, documents, auth, operator/admin, fact review).
 - [Security controls and limitations](docs/security.md)
 - [Evaluation protocol](docs/evaluation.md)
 - [Data card](docs/data_card.md)
-- [Architecture decisions](docs/adr.md)
-- [API reference](docs/api_reference.md) (historical contract; consult live OpenAPI for the updated schema)
+- [Architecture decisions (ADRs)](docs/adr.md)
+- [Troubleshooting runbook](docs/troubleshooting.md)
 - [Learning notes](docs/learning_notes/README.md) (historical learning sequence)
 
-**Limitations:** optional ML components require runtime validation; Ollama and the Docker daemon were offline during the audit. Full-corpus answer accuracy, comprehensive security testing, and a hosted deployment remain unverified. The local database has reviewed TCS figures and Wipro revenue/operating profit, but other company metrics remain incomplete, and this is a single-workspace tool rather than per-user isolated SaaS.
+**Limitations:** optional ML components require runtime validation; Ollama and the Docker daemon were offline during the audit. Full-corpus answer accuracy, comprehensive security testing, and a hosted deployment remain unverified. The local database has reviewed TCS figures and Wipro revenue/operating profit, while other company metrics remain incomplete. Legacy mode is single-workspace; `SAAS_MODE=true` enables an operator-provisioned isolated pilot (not yet independently penetration-tested).
 
 
 ### Customer workspace pilot

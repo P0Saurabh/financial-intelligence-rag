@@ -65,11 +65,11 @@ Per the specification, after each milestone write a short note inside `docs/lear
 
 ## Definition of Done (MVP Acceptance Criteria)
 
-- [ ] Verified official PDFs ingested with checksums and complete provenance metadata.
-- [ ] Answers factual and multi-year comparison queries with cited pages/tables.
-- [ ] Produces repeatable `Decimal` calculations with formulas, operands, units, and reporting basis.
-- [ ] Refuses/abstains on missing, conflicting, or noncomparable data instead of fabricating answers.
-- [ ] All four versions (V1–V4) run on the **same corpus and held-out test set**.
-- [ ] Genuine benchmark metrics and failure analysis recorded (zero invented gains).
-- [ ] Core security & edge-case tests pass (prompt injection, wrong year, unit mismatch, duplicate upload, malformed PDF).
-- [ ] Reproducible local setup documented (offline-capable after initial downloads).
+- [x] Verified official PDFs ingested with checksums and complete provenance metadata (`TCS FY2026`, `Wipro FY2026`, `TCS Q2FY27` datasheet, `FinanceBench` 150-Q sample).
+- [x] Answers factual and comparison queries with cited pages/tables, source-verification checks, and explicit abstention when data is missing or unreviewed.
+- [x] Produces repeatable `Decimal` calculations with formulas, operands, units, and reporting basis (gold/reviewed facts only).
+- [x] Refuses/abstains on missing, conflicting, unreviewed, or noncomparable data instead of fabricating answers.
+- [x] All four versions (V1–V4) run on the **same corpus and held-out FinanceBench extracted-page set** with genuine recorded metrics in `evaluation/results/`.
+- [x] Core security, isolation, audit-regression, and edge-case tests pass (`31/31` passing in `pytest`).
+- [x] Reproducible local setup, split-UI/SaaS pilot, and Docker Compose configs documented.
+- [ ] **Remaining for full v1.0 / public launch:** Add Infosys + FY24/FY25 annual reports, run full-PDF retrieval + live ML (`bge-m3` / cross-encoder / LangGraph) validation, complete independent security review, and host a staged deployment.

@@ -1,6 +1,6 @@
-# Architecture Specification
+# Architecture Specification — Omnifex AI
 
-This document outlines the technical architecture, module responsibilities, API surface, and security guardrails for **Evidence-Verified Financial Intelligence RAG**.
+This document describes the **actual implemented architecture** of Omnifex AI across backend, frontend, storage, security boundaries, and deployment modes.
 
 ---
 
@@ -10,128 +10,77 @@ This document outlines the technical architecture, module responsibilities, API 
 
 ```mermaid
 flowchart TD
-    A["Official PDFs & Benchmark Corpus"] --> B["Validate & Ingest"]
-    B --> C["Parse Pages, Text, Tables & OCR"]
-    C --> D["Normalize Metadata & Provenance"]
-    D --> E["Section- & Table-Aware Chunks"]
-    E --> F["Dense Embeddings & Qdrant"]
-    E --> G["BM25 Keyword Index"]
-    D --> H["Structured Financial Facts (SQLite/Postgres)"]
+    A["PDF Filing / Official Datasheet"] --> B["Validate (Size, %PDF-, SHA-256)"]
+    B --> C["Parse Pages & Tables (PyMuPDF / XLSX XML)"]
+    C --> D["Chunk (Section & Table-Aware) + Fact Candidates"]
+    D --> E["Atomic SQLite Ingest (metadata.db)"]
+    H["Human Review Gate (/admin or review_fact.py)"] --> E
 
-    Q["Question"] --> I["Query Classification & Decomposition"]
-    I --> J["Company / Period / Metric Filters"]
-    J --> F
-    J --> G
-    F --> K["Reciprocal Rank Fusion (RRF)"]
-    G --> K
-    K --> L["Cross-Encoder Reranker"]
-    L --> M["Evidence Selection"]
-    M --> N["LangGraph Research State"]
-    H --> N
-    N --> O["Allowlisted Decimal Calculator"]
-    O --> N
-    N --> P["Structured Cited Answer"]
-    P --> R["Evidence & Arithmetic Verification"]
-    R -->|"Missing evidence (within retry budget)"| J
-    R -->|"Verified or explicitly qualified"| S["Report & Source Page Viewer"]
+    Q["User Question"] --> N["Typo Normalization & Query Planner"]
+    N --> R["Cached BM25 + Metadata Filters"]
+    R --> O["Optional Dense (Qdrant) + RRF Fusion"]
+    O --> X["IDF-Weighted / Optional Cross-Encoder Reranker"]
+    X --> S["Prompt-Injection Quarantine & Provenance Check"]
+    E --> S
+    S --> M["Decimal Calculators (Gold & Reviewed Facts Only)"]
+    M --> L["Optional Ollama ID Selector (Never Unverified Prose)"]
+    L --> V["Supported Response or Explicit Abstention"]
 ```
 
 ---
 
-## 2. Core Functional Modules
+## 2. Deployment Modes & Isolation Model
 
-### A. Ingestion & Provenance (`ingestion/`)
-- Supports local PDF upload and HTTPS ingestion **strictly from allowlisted official domains**.
-- Validates MIME/file signature, max size, redirect destination, and SHA-256 checksum.
-- Deduplicates by checksum; supports incremental indexing and full deletion (original + chunks + vectors + metadata).
-- Required metadata per document:
-  - `document_id`, `company`, `ticker`, `period_start`, `period_end`, `fiscal_year`
-  - `reporting_basis` (`consolidated` | `standalone`), `currency`, `publication_date`
-  - `source_url`, `sha256_checksum`, `parser_version`
-- Every chunk evidence ID maps to:
-  - `document_id`, `pdf_page_index` (0/1-based documented), `printed_page` (nullable — **never invented**)
-  - `section`, and `bbox` / `table_id` / `row_label` / `column_label` when extractable.
+| Mode | Trigger | Corpus / Storage | Auth | Notes |
+|---|---|---|---|---|
+| **Local / Private Workspace** | Default (`SAAS_MODE=false`, `PUBLIC_READONLY_DEMO=false`) | Single SQLite `metadata.db` + `data/raw/` | Optional `X-API-Key` locally; mandatory ≥32-char key in `production` | Single-workspace tool; optional ML & Ollama available. |
+| **Public Read-Only Demo** | `PUBLIC_READONLY_DEMO=true` | Curated export (`scripts/prepare_demo.py`) | Open read-only or optional key | Disables uploads, deletes, admin endpoints, research history persistence, and Ollama. |
+| **Customer Workspace Pilot (SaaS)** | `SAAS_MODE=true` | `accounts.sqlite3` + per-account `data/tenants/workspaces/<uuid>/metadata.db` & `raw/` | `Authorization: Bearer <token>` + separate `X-Admin-Key` | Server-derived workspace ID only. Operator endpoints **cannot** read customer corpora. Disables global dense/cross-encoder/LangGraph engines. |
 
-### B. Financial-Aware Parsing, Chunking & Retrieval (`parsing/`, `chunking/`, `embeddings/`, `retrieval/`, `reranking/`)
-- Extracts headings, paragraphs, captions, and tables using **PyMuPDF** and **Docling**; runs **Tesseract OCR** only on pages where text extraction fails or is degraded. Flags low-quality extractions for review.
-- Evaluates three chunking strategies: fixed-size (V1), recursive, and section-/table-aware (V3+).
-- Table chunks retain headers, row labels, units, footnotes, and prose context.
-- Dual index: **Qdrant** dense vector index + **BM25** sparse keyword index.
-- Retrieval pipeline: metadata pre-filters → dense + BM25 search → **Reciprocal Rank Fusion (RRF)** → cross-encoder reranking → deduplication.
-- Logs retrieved chunk IDs, scores, retrieval config, and selected evidence IDs on every query.
-- Uses LangChain `Document`, splitter, retriever, model adapter, and structured-output interfaces in V2+ while keeping ranking math explicit and inspectable.
+### Production Fail-Closed Startup Invariants (`backend/app/main.py`)
+In `APP_ENV=production`:
+1. Requires `OMNIFEX_API_KEY` (≥32 chars) unless `PUBLIC_READONLY_DEMO=true` or `SAAS_MODE=true`.
+2. If `ENABLE_ADMIN_ENDPOINTS=true`, requires a **separate** `OMNIFEX_ADMIN_KEY` (≥32 chars, distinct from `OMNIFEX_API_KEY`).
+3. `PUBLIC_READONLY_DEMO=true` forbids `ENABLE_ADMIN_ENDPOINTS=true`.
+4. `SAAS_MODE=true` requires `OMNIFEX_ADMIN_KEY`, `ENABLE_ADMIN_ENDPOINTS=true`, `PUBLIC_READONLY_DEMO=false`, and `ENABLE_DENSE=ENABLE_CROSS_ENCODER=ENABLE_LANGGRAPH=false`.
+5. `SAAS_SEED_DB`, if set, must be a separate curated file outside `saas_data_dir` and distinct from the root database.
 
-### C. Query Understanding & Deterministic Calculations (`reasoning/`, `calculators/`)
-- Classifies intent: `factual`, `comparison`, `calculation`, `trend`, `explanatory`, `unsupported`.
-- Extracts constraints (`company`, `fiscal_year`, `metric`, `reporting_basis`) and decomposes complex queries into a **bounded** number of subqueries.
-- Allowlisted typed Python `Decimal` tools:
-  - Revenue growth (%)
-  - Operating / Net margin (%)
-  - CAGR
-  - Debt-to-equity ratio
-  - Year-over-year (YoY) change
-  - Percentage difference
-- Rules:
-  - Every operand must reference a cited source fact.
-  - Explicitly normalize scale (`thousands`, `millions`, `lakhs`, `crores`), currency, period, and basis.
-  - Detect zero denominators, restatements, nulls, and noncomparable inputs.
-  - **Never silently convert currencies** — require an explicit dated exchange-rate source if conversion is added.
-  - LLM selects tools and arguments; **Python `Decimal` performs all math**.
+---
 
-### D. LangGraph Bounded Agent (`agents/`)
-- **Typed State:** `question`, `intent`, `subqueries`, `filters`, `evidence_ids`, `structured_facts`, `calculation_traces`, `answer_draft`, `verification_findings`, `retry_count`, `final_status`.
-- **Nodes:**
-  `classify → plan → retrieve → rerank → extract_facts → calculate (optional) → compose → verify → finalize / abstain`
-- **Bounds:** deterministic conditional edges, max retry budget (default `2` extra retrieval rounds), tool timeouts, max token caps, explicit stop conditions.
-- No unrestricted shell, filesystem, or network tools. No multi-agent theater.
+## 3. Core Backend Modules (`backend/app/`)
 
-### E. Evidence Verification (`verification/`)
-- Every material factual statement must reference a retrieved chunk/table/page or a reproducible calculation trace.
-- Programmatic checks verify: citation existence, company match, fiscal year match, unit/scale consistency, and exact/tolerance-matched numeric values.
-- Optional semantic entailment check or local LLM judge, calibrated against a human-reviewed subset (judge agreement is never treated as proof).
-- Final verification labels:
-  - `supported`
-  - `conflicting`
-  - `insufficient`
-  - `noncomparable`
-- Renders citations as links to exact local PDF pages with short evidence excerpts.
-
-### F. Backend API & Frontend UI (`api/`, `frontend/`)
-
-| Method | Endpoint | Purpose |
+| Module | Key Files | Responsibility |
 |---|---|---|
-| `POST` | `/api/documents/upload` | Upload and validate a local PDF |
-| `POST` | `/api/documents/ingest` | Ingest from an allowlisted official HTTPS URL |
-| `GET` | `/api/documents` | List indexed documents & status |
-| `GET` | `/api/documents/{id}` | Get document metadata & parsing summary |
-| `DELETE` | `/api/documents/{id}` | Delete original file, metadata, chunks, and vectors |
-| `POST` | `/api/research/query` | Run RAG / agent pipeline on a question |
-| `POST` | `/api/research/compare` | Run structured multi-company/multi-year comparison |
-| `GET` | `/api/research/{id}` | Retrieve saved research run & trace |
-| `GET` | `/api/sources/{id}` | Fetch exact evidence excerpt & page provenance |
-| `POST` | `/api/evaluation/run` | Trigger evaluation run on a configured suite |
-| `GET` | `/api/evaluation/results` | Fetch recorded evaluation metrics |
-| `GET` | `/api/health` | Health check (app, Qdrant, DB, Ollama status) |
-
-**Frontend UI (Next.js + TypeScript):** query workspace with company/year filters, answer + evidence panel, financial comparison table + charts on real data, calculation trace drawer, document library & ingestion status, PDF page viewer, and evaluation dashboard.
+| **Core & Security** | `core/config.py`, `core/security.py`, `core/accounts.py`, `core/logging.py` | Typed `.env` settings, sliding-window rate limiter, constant-time API/admin key checks, OWASP headers, PBKDF2-HMAC-SHA256 account store (`600,000` iterations), secret-redacting JSON logs. |
+| **Ingestion & Store** | `ingestion/validator.py`, `ingestion/store.py` | `%PDF-` signature, size cap, SHA-256 deduplication, HTTPS exact-host allowlist (validation only), atomic SQLite ingestion (`ingest_atomic`), cascading deletes. |
+| **Parsing & Facts** | `parsing/pdf_parser.py`, `parsing/fact_extractor.py` | PyMuPDF page/table extraction with conservative `printed_page` detection (`None` when uncertain) and regex candidate extraction tagged `regex_extracted` pending human review. |
+| **Chunking** | `chunking/chunker.py` | Fixed-size (`V1`), recursive (`V2`), and section-/table-aware (`V3+`) chunkers carrying `pdf_page_index`, `printed_page`, `currency`, `scale_unit`, and `reporting_basis`. |
+| **Retrieval & Rerank** | `retrieval/bm25.py`, `retrieval/dense.py`, `retrieval/fusion.py`, `reranking/reranker.py` | Cached Okapi BM25 (invalidated on corpus mutation), optional versioned Qdrant dense retriever (checks SQLite existence + content digest), RRF (`k=60`), IDF-weighted bigram reranker + optional cross-encoder. |
+| **Calculators** | `calculators/financial.py` | Allowlisted Python `Decimal` tools: `yoy_change`, `revenue_growth_pct`, `margin_pct`, `debt_to_equity`, `percentage_difference`, `cagr_pct`. Enforces unit scaling within one currency and rejects currency/basis mismatches and zero denominators. |
+| **Reasoning & Verifier** | `reasoning/classifier.py`, `verification/verifier.py` | Deterministic typo normalization (`difflib`), intent classification (including investment-advice refusal), bounded subquery planning, heuristic prompt-injection quarantine, and citation/period/unit verification. |
+| **Workflow & LLM** | `agents/workflow.py`, `agents/langgraph_workflow.py`, `llm/ollama.py` | Configurable `V1`–`V4` pipeline with bounded retries (`max_retrieval_retries=2`), `fact_matches_source()` gate, and optional LangGraph wrapper. Optional Ollama selects existing evidence IDs only — generated prose is **never** accepted as a verified financial answer. |
+| **API** | `api/routes.py`, `main.py` | Full REST contract (see [api_reference.md](api_reference.md)) with `BoundedSemaphore(2)` query slot limiting and `X-Request-ID` tracing. |
 
 ---
 
-## 3. Hardware Adaptation Strategy
+## 4. Split UI Architecture (`frontend/`)
 
-| Available RAM | Recommended Defaults |
-|---|---|
-| **8 GB** | Small quantized LLM (`qwen2.5:3b` or smaller verified model), lightweight embedding fallback, sequential PDF indexing, aggressive caching, concurrency = 1 |
-| **16–32 GB** | `qwen2.5:7b` (if latency is acceptable), `BAAI/bge-m3`, BGE cross-encoder reranker |
-| **Optional GPU** | Offload Ollama & Sentence Transformers; CPU fallback must remain functional |
+The Next.js 15 App Router frontend serves two logical surfaces controlled by `OMNIFEX_UI_SURFACE` in `frontend/src/middleware.ts`:
+- `combined` (local default): Customer workspace at `/` and operator console at `/admin`.
+- `customer`: Serves `/` only; `/admin` returns `404`.
+- `operator`: Internal host; `/` redirects to `/admin`.
+
+Both surfaces share a 3-layer CSS token architecture (`tokens.css` → `globals.css` / `product.css` / `admin.css`). No admin secret is ever placed in `NEXT_PUBLIC_*` variables; operators enter `OMNIFEX_ADMIN_KEY` at runtime (stored in `sessionStorage`).
 
 ---
 
-## 4. Security & Reliability Guardrails
+## 5. Offline Operational Scripts (`scripts/`)
 
-- **Ingestion safety:** Validate PDF magic bytes, cap upload size, allowlist HTTPS hosts/IPs, block private/internal/metadata IPs (SSRF protection).
-- **Prompt-injection defense:** Treat all retrieved PDF text as untrusted data; never execute instructions found inside documents.
-- **No arbitrary code execution:** Allowlisted `Decimal` calculators only (no `eval` / `exec` / Python REPL tool).
-- **Secrets:** Keep in `.env` (gitignored); never log secrets, tokens, or sensitive document contents.
-- **Deletion integrity:** Deleting a document removes original PDF, extracted artifacts, DB records, BM25 entries, and Qdrant vectors.
-- **Mandatory edge-case tests:** prompt injection, unsupported question, wrong fiscal year, unit mismatch, duplicate upload, and malformed PDF.
+- `ingest_pdf.py` — End-to-end PDF validation, parsing, chunking, fact candidate extraction, and atomic SQLite ingest.
+- `ingest_tcs_datasheet.py` — Stdlib XLSX XML importer for `64` official TCS IFRS facts (`FY2011–FY2026`).
+- `ingest_wipro_reviewed.py` — Imports `6` inspected Wipro consolidated IFRS facts (revenue & operating profit from report p.422 / PDF index `395`).
+- `review_fact.py` — Interactive/CLI human review tool to approve or reject pending regex-extracted facts.
+- `prepare_demo.py` — Exports an explicitly approved public-only SQLite database without research history or raw PDFs.
+- `build_dense_index.py` — Builds a versioned Qdrant collection and swaps its alias atomically (optional `[rag]` extras).
+- `run_financebench_eval.py` — Runs controlled `V1`–`V4` retrieval evaluation and writes JSON records to `evaluation/results/`.
+- `start_local.ps1` / `start_split.ps1` — PowerShell launchers for single-host and split-UI local runs.
