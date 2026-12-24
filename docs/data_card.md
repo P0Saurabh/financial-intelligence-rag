@@ -88,3 +88,37 @@ Every ingested PDF must store:
 - Do **not** commit official corporate annual report PDFs to this public repository unless their license explicitly permits redistribution.
 - Provide reproducible download instructions/scripts instead of bundling raw third-party PDFs.
 - Keep `data/raw/`, `data/processed/`, and `data/indexes/` in `.gitignore`.
+
+---
+
+## Public edition dataset (`web/public/data/`)
+
+| Property | Value |
+|---|---|
+| Source | SEC EDGAR companyfacts, as filed by the companies |
+| Companies | 59, across IT services, software, semiconductors and hardware, financials, healthcare, consumer, and industrials and energy |
+| Period | FY2010 onward, latest filing 16 December 2026 |
+| Size | 17,286 facts, 43,837 reported values, 879 filings |
+| Facts with differing filed values | 1,504. These include recasts, reclassifications and filer corrections |
+| Generator | `scripts/build_public_data.py`. The same input gives byte-identical output |
+
+**Consistency checks**
+
+| Check | Passed |
+|---|---|
+| Assets = liabilities + equity | 553 of 557 |
+| Gross profit = revenue - cost of revenue | 357 of 357 |
+| Diluted EPS x diluted shares = profit to common holders, within 2% | 841 of 848 |
+
+The checks cover only years where every input is reported. They show the data is internally consistent, not that a filing is correct.
+
+**Known gaps**
+
+- ExxonMobil is missing. The downloaded file is for its new holding company, which has no annual filings yet. TCS does not file with the SEC, so it is only in the private edition.
+- The downloaded filings end earlier for some companies: Infosys and Wipro at March 2025, TSMC at December 2024, CGI at September 2024.
+- Banks have no gross margin, operating income or current ratio, because they do not report those lines.
+- A measure is left out where no tag holds the full line, for example UnitedHealth's cost of revenue and 3M's R&D.
+- Long-term debt includes the current portion for some companies and not others. Comparisons with differing tags carry a warning.
+- The data was reviewed against the raw filings data and general knowledge, not checked line by line against each filing document.
+
+Selection rules and company exceptions: [public_edition.md](public_edition.md).

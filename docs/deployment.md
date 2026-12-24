@@ -1,5 +1,7 @@
 # Deployment guide — Omnifex AI
 
+For a free public site, deploy the public edition: see [web/README.md](../web/README.md). This guide covers the private FastAPI and Next.js edition.
+
 ## Supported deployment modes
 
 - **Local/private workspace**: one owner or trusted operator group, shared access key, one SQLite database; no multi-tenant authorization. Do not upload private data into a publicly accessible demo.

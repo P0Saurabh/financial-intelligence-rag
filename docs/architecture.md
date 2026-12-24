@@ -84,3 +84,25 @@ Both surfaces share a 3-layer CSS token architecture (`tokens.css` → `globals.
 - `build_dense_index.py` — Builds a versioned Qdrant collection and swaps its alias atomically (optional `[rag]` extras).
 - `run_financebench_eval.py` — Runs controlled `V1`–`V4` retrieval evaluation and writes JSON records to `evaluation/results/`.
 - `start_local.ps1` / `start_split.ps1` — PowerShell launchers for single-host and split-UI local runs.
+
+---
+
+## 6. Public Edition (`web/`)
+
+A separate deployment that shares the SEC source data and the principles, but no running code, with the backend above.
+
+```mermaid
+flowchart LR
+  SEC[SEC companyfacts JSON] --> B[build_public_data.py]
+  B --> J[Static JSON, one file per company]
+  J --> E1[Engine in the browser]
+  J --> E2[Same engine in the Worker]
+  E1 --> P[Pages and answers]
+  E2 --> A["/api/ask and /mcp"]
+  P -. declined question .-> S["/api/suggest"]
+  S --> AI[Workers AI proposes a plan]
+  AI --> V[Code checks it and writes the question]
+  V -. suggestion .-> P
+```
+
+Details and data rules: [public_edition.md](public_edition.md). Reasons: ADR-011 to ADR-015 in [adr.md](adr.md).

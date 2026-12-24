@@ -43,3 +43,15 @@ Real issues encountered on Windows and their exact verified fixes.
 ### 9. `/admin` returns `404` or `429 Research engine busy`
 - **`/admin` returns `404`:** Frontend is running with `OMNIFEX_UI_SURFACE=customer`. Use `combined` (local default) or the separate `operator` frontend host.
 - **`429 Research engine busy; retry shortly.`:** Both concurrent query slots (`BoundedSemaphore(2)`) are active — wait briefly and retry.
+
+### 10. Public edition: `npm run deploy` asks for credentials
+- **Cause:** The `cf` tool keeps its own sign-in and does not use a Wrangler one.
+- **Fix:** Run `npx cf auth login` in `web/` and approve it in the browser.
+
+### 11. Public edition: no "Did you mean" suggestions locally
+- **Cause:** Workers AI is off in local development so that no account is needed.
+- **Fix:** Sign in, then start with `$env:REMOTE_AI='1'; npm run dev`. Calls use the daily AI allowance.
+
+### 12. Public edition: a figure looks wrong
+- Open its tick and follow the sec.gov link. The site shows the latest filed value, and lists other filed values for the same period.
+- If the XBRL tag covers only part of the line, add an override in `scripts/build_public_data.py` with a test, and rebuild.

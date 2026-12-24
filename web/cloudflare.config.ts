@@ -1,0 +1,22 @@
+import { bindings, defineConfig } from "cf/config";
+import * as entrypoint from "./worker/index.ts" with { type: "cf-worker" };
+
+export default defineConfig({
+  worker: {
+    name: "omnifex",
+    entrypoint,
+    compatibilityDate: "2026-12-01",
+    assets: {
+      // Every real route is a built HTML file, so a miss reaches the Worker and gets a real 404.
+      notFoundHandling: "none",
+      runWorkerFirst: ["/api/*", "/mcp"],
+    },
+    env: {
+      ASSETS: bindings.assets(),
+      AI: bindings.ai(),
+      SUGGEST_LIMIT: bindings.rateLimit({ namespace: "7302", simple: { limit: 4, period: 60 } }),
+      ASK_LIMIT: bindings.rateLimit({ namespace: "7301", simple: { limit: 30, period: 60 } }),
+    },
+    observability: { enabled: true },
+  },
+});

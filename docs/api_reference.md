@@ -123,3 +123,55 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/research/query" `
   -ContentType "application/json" `
   -Body '{"question":"What was TCS revenue growth and operating margin?","version":"V4","companies":["TCS"],"use_llm":false}'
 ```
+
+---
+
+# Public edition API (`web/`)
+
+Served by the Cloudflare Worker at the site's own address. No key is needed. Source: `web/worker/index.ts` and `web/worker/mcp.ts`. Types: `web/shared/types.ts`.
+
+Every error is JSON: `{"error": "message"}`.
+
+### `GET /api/health`
+
+```json
+{"status": "ok", "companies": 59, "dataThrough": "2026-12-16", "ai": true}
+```
+
+`ai` means the AI binding is configured, not that the model is currently reachable.
+
+### `POST /api/ask`
+
+Body: `{"question": "What was Apple's net margin in FY2024?"}`, 3 to 300 characters. Never uses AI. Same-origin only; other applications should use `/mcp`. Limit: 30 requests a minute per client in each Cloudflare location.
+
+Returns an `Answer`:
+
+| Field | Meaning |
+|---|---|
+| `status` | `verified` or `declined` |
+| `headline` | One sentence built from verified values |
+| `reason` | Why it was declined |
+| `rephrasable` | A different wording might work |
+| `rows` | Values by company and year |
+| `calculations` | Formula, substituted numbers and result |
+| `citations` | Tag, form, filing date, accession number, sec.gov link and other filed values |
+| `warnings` | What to know before relying on the answer |
+| `suggestions` | Questions that can be answered |
+
+### `POST /api/suggest`
+
+Same body. Returns `{"suggestions": ["..."]}` with at most two standard questions proposed by Workers AI and checked by code. Any failure, including the limit of 4 requests a minute, returns an empty list.
+
+### `POST /mcp`
+
+Read-only MCP server over streamable HTTP, stateless, plain JSON responses. Any origin may call it.
+
+| Tool | Arguments |
+|---|---|
+| `ask_filings` | `question` |
+| `get_company_facts` | `ticker`, optional `measures` (up to 12) and `years` (up to 10) |
+| `list_companies` | optional `sector` |
+
+### Status codes
+
+`400` invalid JSON or question length, `403` cross-site call to a same-origin endpoint, `404` unknown path, `405` wrong method, `413` body too large, `415` not JSON, `429` too many requests, `503` data unavailable.

@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "lib": ["ES2023", "DOM", "DOM.Iterable"], "module": "ESNext",
+    "moduleResolution": "bundler", "jsx": "react-jsx", "strict": true, "noEmit": true,
+    "noUnusedLocals": true, "noUnusedParameters": true, "skipLibCheck": true,
+    "allowImportingTsExtensions": true, "resolveJsonModule": true,
+    "types": ["@cloudflare/workers-types/index.d.ts", "vite/client", "node"]
+  },
+  "include": ["src", "worker", "shared", "test", "*.config.ts"]
+}

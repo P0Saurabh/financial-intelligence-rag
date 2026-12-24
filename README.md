@@ -2,11 +2,28 @@
 
 Local-first financial filing research with deterministic Decimal calculations, provenance, safe abstention, and a Next.js interface. No paid LLM API is required. This is a research and engineering portfolio project with an optional isolated customer-workspace pilot, not investment advice or a certified financial service.
 
+![Omnifex public edition: a question box beside Apple's revenue and the 10-K it came from](web/public/og.png)
+
+## Two editions
+
+| | Public edition ([`web/`](web/README.md)) | Private edition (`backend/` + `frontend/`) |
+|---|---|---|
+| For | Anyone with the link | You, on your own machine |
+| Data | 59 companies, FY2010 onward, from SEC XBRL filings | Your PDFs, datasheets and SEC facts |
+| Runs on | One Cloudflare Worker, free plan, no database | FastAPI, SQLite, Next.js, optional Ollama |
+| Answers | Verified figures, comparisons, rankings, and years that later filings reported differently | Verified figures plus passage retrieval |
+
+Both follow the same rule: code does the arithmetic, every figure names its source, and unsupported questions are declined.
+
+Documentation: [architecture](docs/architecture.md), [public edition](docs/public_edition.md), [API reference](docs/api_reference.md), [data card](docs/data_card.md), [evaluation](docs/evaluation.md), [security](docs/security.md), [decisions](docs/adr.md), [deployment](docs/deployment.md), [troubleshooting](docs/troubleshooting.md) and [learning notes](docs/learning_notes/README.md).
+
+The rest of this file describes the private edition.
+
 ## Current verified state (19 December 2026)
 
 - 145 document records across 77 unique companies, 15,638 indexed chunks, 1,224 structured facts in the local research database (not bundled in Git).
 - 64 TCS official-datasheet facts, 6 reviewed Wipro IFRS facts, 1,071 SEC EDGAR `10-K`/`20-F` XBRL facts (58 major companies including `INFY`, `WIT`, `AAPL`, `MSFT`, `NVDA`, `GOOGL`, `AMZN`, `META`, `JPM`, etc.), and 83 regex-extracted candidates requiring source review.
-- 31 automated tests passed; Next.js production build passed.
+- 31 automated tests passed; Next.js production build passed. (25 December 2026: 33 private-edition tests, 89 public-data tests and more than 1,100 public-site tests pass. The Next.js build was not re-run.)
 - TCS FY2026 revenue: 2,670,210 INR million; FY2025–FY2026 revenue growth 4.58%; FY2026 net margin 19.87%. These are reproduced from locally indexed official datasheet records, not current market data.
 - Missing years, unsupported queries and incomplete comparisons abstain rather than invent numbers.
 

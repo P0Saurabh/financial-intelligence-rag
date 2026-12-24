@@ -115,6 +115,10 @@ def extract_annual_facts(
                 if fy is None or val is None or not end:
                     continue
                 end_year = int(end[:4]) if end[:4].isdigit() else int(fy)
+                # A 52/53-week year can end in the first days of January; it belongs to
+                # the previous year (J&J FY2022 ended 2023-01-01).
+                if end[5:7] == "01" and end[8:10].isdigit() and int(end[8:10]) <= 10:
+                    end_year -= 1
                 if end_year < min_year:
                     continue
                 # Filter out quarterly/comparative fragments if frame/start spans < 300 days

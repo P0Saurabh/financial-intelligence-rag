@@ -121,3 +121,23 @@ The corrected runner builds a temporary FinanceBench-only corpus from the existi
 | V4 | .8656 | .2160 | .6630 | .7075 | 12.08 |
 
 The strict pipeline abstains on unreviewed extracted facts; these numbers must not be interpreted as answer accuracy. Full-document retrieval, reviewed numerical answer evaluation and live ML integration benchmarks remain pending. See `evaluation/results/*_20261218T14425*Z.json`.
+
+---
+
+## Public edition tests
+
+Run from `web/` with `npm test`, and from the repository root with `python -m pytest backend/tests/test_public_data.py`.
+
+| Suite | What it checks |
+|---|---|
+| Question set (`web/test/questions.ts`, `reviewed.tsv`) | Over 900 questions with their expected plan or refusal, run on the real data |
+| Unknown-word property | Adding a random unknown word to a question never gives a verified answer |
+| Round trip | A suggested question is read back as the plan it came from |
+| Suggestions | Every suggestion shown with a declined answer can itself be answered |
+| Engine | Growth, splits, losses, negative equity, currencies and gaps in series |
+| Worker and MCP | Limits, methods, errors, caching and protocol messages |
+| Data | Fiscal year labels, tag choices, known company figures and a regression test for each corrected measure |
+
+`reviewed.tsv` records engine output that was reviewed by eye. It guards against regressions and is not an independent benchmark, so no accuracy percentage is claimed from it.
+
+An adversarial review of the first version ran about 690 questions. The figures it recomputed matched the data, but many answers ignored a word in the question. The planner was rebuilt to decline unless every word is understood, and those questions are now in the test set.

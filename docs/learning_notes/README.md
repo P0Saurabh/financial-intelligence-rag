@@ -24,3 +24,4 @@ After every major milestone (Days 1–15), add a concise learning note here so t
 - [05_v4_langgraph_agent.md](05_v4_langgraph_agent.md) — Bounded state, retries, verification, abstention *(Done)*
 - [06_api_ui_and_docker.md](06_api_ui_and_docker.md) — FastAPI, Next.js, Docker Compose *(Done)*
 - [07_final_eval_and_ablations.md](07_final_eval_and_ablations.md) — Real eval findings, bug fixes & next ablations *(Done)*
+- [08_public_edition_cloudflare.md](08_public_edition_cloudflare.md) — Public Cloudflare edition: static SEC data, browser-side engine, like-for-like growth *(Done)*

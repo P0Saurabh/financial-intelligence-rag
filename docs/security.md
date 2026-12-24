@@ -19,3 +19,20 @@ See [deployment.md](deployment.md) for configuration and pre-release checklist. 
 ## SaaS pilot boundary
 
 SaaS mode requires separate operator access and disables global dense, cross-encoder and LangGraph integrations. Passwords use salted PBKDF2-HMAC-SHA256, session tokens are random and persisted only as SHA-256 hashes, and account disable/password change revokes sessions. Customer access derives from the server-side session account rather than a client-selected workspace ID. Root operator access never grants customer-corpus access through the API. The optional seed must be an explicitly approved public-only export. Tests cover document, evidence, research history and role isolation, session revocation and seed history exclusion. This is a pilot, not a security certification: single-instance rate limits, browser sessionStorage token exposure to frontend XSS, storage encryption, resource quotas, password recovery, team permissions, monitoring and penetration testing remain deployment concerns.
+
+## Public edition (`web/`)
+
+It stores nothing about visitors, and has no accounts, uploads, cookies or secrets. The theme choice stays in the visitor's browser.
+
+| Risk | Control |
+|---|---|
+| Script injection | Content Security Policy allows only the site's own files and no inline scripts. Values are rendered as text |
+| Hostile questions | Length, size and type limits. A question with any unread word is declined |
+| Prompt injection | The model's output is only a structured plan. Code checks it and writes the suggested question, so model text is never shown |
+| Draining the free AI allowance | Separate low limit, cached results, no AI on `/api/ask` or `/mcp`. Without a working limiter, AI is not called |
+| Path tricks | Tickers are checked against the company list before any file is read |
+| Rate limit evasion | IPv6 clients are limited by /64 network |
+| Spreadsheet formulas in CSV | Cells that could run as formulas are escaped |
+| Stale or poisoned caching | Unknown paths return 404 with `no-store` |
+
+Limits are approximate and apply per Cloudflare location. A determined flood can still use up the daily free requests. Pages and answers keep working in the browser; the API, MCP and suggestions stop until the reset. It was reviewed internally by an adversarial AI review, not by an independent penetration test.

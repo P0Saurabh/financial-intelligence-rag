@@ -53,3 +53,32 @@ Concise records documenting the **context**, **decision**, **alternatives**, and
 - **Context:** Misconfigured env vars (e.g., missing API key, reused admin key, enabled admin endpoints in a public demo) are the most common deployment failure mode.
 - **Decision:** Enforce hard `RuntimeError` checks in `create_app()` when `APP_ENV=production`, `PUBLIC_READONLY_DEMO=true`, or `SAAS_MODE=true`.
 - **Consequence:** Unsafe deployments fail immediately at boot instead of serving traffic insecurely.
+
+---
+
+# Public edition (`web/`)
+
+## ADR-011: One Cloudflare Worker With Static Data, No Database
+- **Context:** The private edition needs a running Python server and a SQLite file. Free Python hosts usually sleep when idle, so a visitor's first request is slow.
+- **Decision:** Precompute the SEC facts into small JSON files, one per company, and serve them as static files. The browser does the calculation with the same TypeScript engine the API uses.
+- **Consequence:** Pages cost nothing to serve and nothing sleeps. Data changes need a rebuild and deploy. PDF upload stays in the private edition.
+
+## ADR-012: Keep Every Filed Value, Not Only the Latest
+- **Context:** One period can have several filed values. Johnson & Johnson reported FY2021 revenue as $93.8B, then as $78.7B after separating Kenvue. Comparing FY2020 with the later FY2021 figure shows a fall that did not happen.
+- **Decision:** Store each filing's value. Take growth from one filing that reports both years. Break chart lines where two points are not like for like.
+- **Consequence:** Files are larger, but differences between filings are visible instead of silently distorting results.
+
+## ADR-013: Every Word Must Be Understood
+- **Context:** An adversarial review of about 690 questions found the arithmetic sound, while the planner ignored words it did not know. "AWS revenue" returned all of Amazon's revenue and called it verified.
+- **Decision:** Decline a question containing any word that is neither recognised nor on a short filler list, and name the word.
+- **Consequence:** More questions are declined. An answer that is shown is an answer to the question that was asked.
+
+## ADR-014: AI May Suggest a Question, Never Answer One
+- **Context:** With an AI planner behind the rules, a plausible but wrong plan turned correct declines into verified answers, even though the model never supplied a number.
+- **Decision:** For a declined question, the model may propose a plan. Code validates it, rewrites it as a standard question, checks that it can be answered, and offers it as a link.
+- **Consequence:** A model mistake costs the visitor an unhelpful suggestion, not a wrong figure. The site works fully without AI.
+
+## ADR-015: Omit a Measure Rather Than Show a Partial One
+- **Context:** XBRL tags can hold a slice of what their name suggests. One tag gave Johnson & Johnson R&D of $0.48B for FY2023; the income statement line is $15.1B. "Cash and due from banks" left out most of the large banks' cash.
+- **Decision:** Choose tags in a fixed order, document each company exception, and leave the measure out when no tag holds the full line. Never type in a figure by hand.
+- **Consequence:** Some companies have gaps. Each fix has a regression test.
