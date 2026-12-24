@@ -87,6 +87,10 @@ def extract_annual_facts(
     unit_used = preferred_unit
 
     for metric, candidates in METRIC_CONCEPTS.items():
+        # Companies switch tags over time (for example Revenues to
+        # RevenueFromContractWithCustomer...). Earlier candidates win for each year;
+        # later ones only fill years that are still missing.
+        covered: set[str] = set()
         for taxonomy, tag in candidates:
             concept = facts_root.get(taxonomy, {}).get(tag)
             if not concept:
@@ -126,6 +130,8 @@ def extract_annual_facts(
                         pass
 
                 fy_label = f"FY{end_year}"
+                if fy_label in covered:
+                    continue
                 key = (metric, fy_label)
                 prev = chosen.get(key)
                 # Keep most recently filed value for a given (metric, FY)
@@ -147,9 +153,7 @@ def extract_annual_facts(
                         "taxonomy": taxonomy,
                         "tag": tag,
                     }
-            # Stop after the first matching taxonomy/tag that yielded facts for this metric
-            if any(k[0] == metric for k in chosen):
-                break
+            covered = {year for name, year in chosen if name == metric}
 
     ordered = sorted(chosen.values(), key=lambda r: (r["fiscal_year"], r["metric"]))
     return ordered, unit_used

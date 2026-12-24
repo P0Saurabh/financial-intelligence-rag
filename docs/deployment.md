@@ -53,6 +53,18 @@ docker compose up --build -d
 
 ## Public recruiter demo
 
+### Quick option: SEC data only
+
+This builds a new demo database from the official SEC EDGAR API. It contains no uploaded PDFs, private documents or research history. The SEC asks for your name and email in the user agent.
+
+```powershell
+.\.venv\Scripts\python.exe scripts\fetch_sec_bulk.py --user-agent "Your Name you@example.com" --ingest --db data/demo/processed/metadata.db
+```
+
+Then follow steps 2 to 4 below.
+
+### Option: choose your own documents
+
 1. Select only genuinely public source documents whose redistribution is permitted. List document IDs from the private API, and use the export tool to create a **new** database. Do not mount the private database or research history.
 
 ```powershell

@@ -129,6 +129,12 @@ def main() -> None:
     parser.add_argument("--delay", type=float, default=0.22, help="Seconds between requests (>=0.15s).")
     parser.add_argument("--limit", type=int, default=0, help="Optional cap on number of companies (0 = all).")
     parser.add_argument("--ingest", action="store_true", help="Ingest facts and evidence chunks into SQLite.")
+    parser.add_argument(
+        "--db",
+        type=Path,
+        default=ROOT / "data" / "processed" / "metadata.db",
+        help="SQLite database to ingest into. Use a new path to build a public-only demo.",
+    )
     args = parser.parse_args()
 
     delay = max(0.15, args.delay)
@@ -141,7 +147,7 @@ def main() -> None:
     ticker_map = fetch_ticker_cik_map(args.user_agent)
     time.sleep(delay)
 
-    store = MetadataStore(ROOT / "data" / "processed" / "metadata.db") if args.ingest else None
+    store = MetadataStore(args.db) if args.ingest else None
     results = []
     ok_count = 0
     total_facts = 0
