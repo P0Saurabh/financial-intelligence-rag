@@ -28,7 +28,7 @@ npx cf auth login
 npm run deploy
 ```
 
-The command prints the `workers.dev` address. Change `name` in `cloudflare.config.ts` first if your account already has a Worker called `omnifex`, because deploying replaces it.
+The command prints the `workers.dev` address. This project runs at <https://omnifex.saurabhp0402.workers.dev>. For another address, set `VITE_SITE_URL` before deploying so that link previews use it. Change `name` in `cloudflare.config.ts` first if your account already has a Worker called `omnifex`, because deploying replaces it.
 
 ## Free plan limits
 
@@ -50,4 +50,4 @@ Run the tests and deploy again.
 
 ## Use it from an AI assistant
 
-The site is also a read-only MCP server at `https://<your-site>/mcp` with three tools: `list_companies`, `get_company_facts` and `ask_filings`. Details: [API reference](../docs/api_reference.md).
+The site is also a read-only MCP server at `https://omnifex.saurabhp0402.workers.dev/mcp` with three tools: `list_companies`, `get_company_facts` and `ask_filings`. Details: [API reference](../docs/api_reference.md).

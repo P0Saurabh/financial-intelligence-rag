@@ -1,6 +1,6 @@
 /** Canonical question text for a plan. The planner reads each one back as the same plan. */
 import type { CorpusIndex, Plan } from "../types.ts";
-import { MEASURES } from "./measures.ts";
+import { inSentence } from "./measures.ts";
 import { shortName, yearNumber } from "./calc.ts";
 import { summaryOf } from "./text.ts";
 import { groupInfo } from "./lexicon.ts";
@@ -20,7 +20,7 @@ function period(plan: Plan): string {
 }
 
 export function questionFor(plan: Plan, index: CorpusIndex): string {
-  const label = MEASURES[plan.measure].label;
+  const label = inSentence(plan.measure);
   const names = plan.tickers.map((t) => shortName(summaryOf(index, t).name));
   const who = list(names, "and");
   const low = plan.direction === "asc";

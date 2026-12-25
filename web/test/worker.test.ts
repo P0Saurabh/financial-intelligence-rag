@@ -134,12 +134,12 @@ describe("/api/suggest", () => {
 
   it("offers a question the rules answer, written by code", async () => {
     const { run, env: e } = withAi({ plans: [good] });
-    expect((await suggestFor(unclear, e)).body).toEqual({ suggestions: ["Alpha Net profit in FY2023"] });
+    expect((await suggestFor(unclear, e)).body).toEqual({ suggestions: ["Alpha net profit in FY2023"] });
     const [model, input] = run.mock.calls[0] as unknown as [string, { messages: { content: string }[]; max_tokens: number }];
     expect(model).toBe(PLANNER_MODEL);
     expect(input.max_tokens).toBeLessThanOrEqual(200);
     expect(input.messages[1]!.content).toBe(`<question>${unclear}</question>`);
-    expect((await post({ question: "Alpha Net profit in FY2023" }, e)).status).toBe(200);
+    expect((await post({ question: "Alpha net profit in FY2023" }, e)).status).toBe(200);
   });
 
   it("caches by the normalised question", async () => {

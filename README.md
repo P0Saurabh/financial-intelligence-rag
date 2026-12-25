@@ -4,6 +4,8 @@ Local-first financial filing research with deterministic Decimal calculations, p
 
 ![Omnifex public edition: a question box beside Apple's revenue and the 10-K it came from](web/public/og.png)
 
+**Live site: [omnifex.saurabhp0402.workers.dev](https://omnifex.saurabhp0402.workers.dev)**
+
 ## Two editions
 
 | | Public edition ([`web/`](web/README.md)) | Private edition (`backend/` + `frontend/`) |

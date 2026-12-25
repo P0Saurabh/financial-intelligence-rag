@@ -95,7 +95,7 @@ function answerText(answer: Answer): string {
   if (answer.status === "declined") {
     return `Declined. ${answer.reason}\nQuestions that work: ${answer.suggestions.join("; ")}`;
   }
-  const rows = answer.rows.slice(0, 40).map((r) => `${r.ticker} ${r.year}: ${r.value ?? "not available"} ${r.unit}${r.currency ? ` ${r.currency}` : ""}`);
+  const rows = answer.rows.slice(0, 40).map((r) => `${r.ticker} ${r.year}: ${r.value ?? "not available"}${r.unit === "money" ? "" : ` ${r.unit}`}${r.currency ? ` ${r.currency}` : ""}`);
   const sources = [...new Set(answer.citations.map((c) => `${c.ticker} ${c.form} filed ${c.filed}: ${c.url}`))].slice(0, 12);
   return [answer.headline, ...rows, ...answer.warnings.map((w) => `Note: ${w}`), "Sources:", ...sources].join("\n");
 }
