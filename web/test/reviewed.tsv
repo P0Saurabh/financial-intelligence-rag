@@ -166,7 +166,7 @@ most profitable company by margin	rank net_margin - - desc
 top 3 most profitable companies	rank net_margin - - desc n=3
 second largest company by revenue	decline
 the 2nd highest net margin	decline
-top companies by revenue in 2015	decline
+top companies by revenue in 2015	rank revenue - 2015 desc
 top companies by revenue in 2021	rank revenue - 2021 desc
 top 20 companies by revenue	rank revenue - - desc n=15
 top 100 companies by revenue	rank revenue - - desc n=15
@@ -365,7 +365,7 @@ Tesla net income growth 2019 to 2020	growth net_profit TSLA 2019,2020
 Tesla net income growth 2020 to 2021	growth net_profit TSLA 2020,2021
 Tesla net income CAGR 2018 to 2022	decline
 Intel net income growth 2024	growth net_profit INTC 2024
-Intel net income growth	decline
+Intel net income growth	growth net_profit INTC -
 Uber net income growth	growth net_profit UBER -
 Boa net income	value net_profit BAC -
 boa constrictor revenue	decline
@@ -417,14 +417,14 @@ Apple FY23-24 revenue	decline
 Apple revenue FY2023/24	decline
 Apple revenue 2023/2024	decline
 Apple revenue in calendar year 2023	decline
-Apple revenue for the year ended September 2023	decline
+Apple revenue for the year ended September 2023	value revenue AAPL 2023
 Nvidia revenue calendar 2023	decline
 Nvidia revenue January 2024	decline
 Apple revenue in September	decline
 Apple revenue September 2023	decline
 Apple revenue in December	decline
 apple revenue last year	value revenue AAPL 2025
-apple revenue this year	decline
+apple revenue this year	value revenue AAPL 2026
 apple revenue two years ago	value revenue AAPL 2024
 Apple revenue 5 years ago	value revenue AAPL 2021
 Apple revenue 10 years ago	value revenue AAPL 2016
@@ -746,8 +746,8 @@ Apple revenue 2020s	decline
 Apple revenue FY20 FY21	trend revenue AAPL 2020,2021
 Apple revenue fiscal 20	value revenue AAPL 2020
 Apple revenue year 2020	decline
-Apple revenue in the year 2020	decline
-Apple rev 2020	decline
+Apple revenue in the year 2020	value revenue AAPL 2020
+Apple rev 2020	value revenue AAPL 2020
 Apple $ revenue	value revenue AAPL -
 Apple revenue $2024	decline
 Apple revenue 2,024	decline
@@ -772,7 +772,7 @@ did Apple shrink more than Microsoft in 2024	compare revenue AAPL,MSFT 2024 grow
 did Apple fall more than Microsoft in 2024	decline
 is Apple growing	growth revenue AAPL -
 is Apple shrinking	growth revenue AAPL -
-is Apple revenue falling	decline
+is Apple revenue falling	change revenue AAPL -
 did Apple revenue go up	change revenue AAPL -
 top Apple revenue	trend revenue AAPL - desc
 Apple top line	value revenue AAPL -
@@ -792,13 +792,13 @@ which companies have the most buybacks over 5 years	decline
 which company had the most revenue in the last 5 years	decline
 which companies have the highest revenue 2020 to 2024	decline
 which companies have the highest revenue 2020 and 2024	decline
-which companies have the highest revenue last year	rank revenue - 2024 desc
-who grew fastest last year	rank revenue - 2024 growth desc
+which companies have the highest revenue last year	rank revenue - 2025 desc
+who grew fastest last year	rank revenue - 2025 growth desc
 banks with the highest net income	rank net_profit - - desc in=banks
-bank revenue	decline
-banks net margin	decline
-semiconductor revenue	decline
-software companies revenue growth	decline
+bank revenue	rank revenue - - desc in=banks
+banks net margin	rank net_margin - - desc in=banks
+semiconductor revenue	rank revenue - - desc in=semiconductors
+software companies revenue growth	rank revenue - - growth desc in=Software_&_Internet
 retailers	decline
 show me banks	decline
 healthcare companies with the lowest margin in FY2023	rank net_margin - 2023 asc in=Healthcare

@@ -1,86 +1,74 @@
 import { useState } from "react";
-import { Fig, figureSource, growthSource } from "../components/source.tsx";
-import { Loaded, PageHead, Scroll } from "../components/ui.tsx";
-import { PAGES } from "../lib/meta.ts";
+import { CompanyTable, GROWTH, isAmount, readSort, sortRows, writeSort, type Field, type Sort } from "../components/company-table.tsx";
+import { Loaded, PageHead } from "../components/ui.tsx";
 import { fmtCount } from "../lib/format.ts";
-import { Link, usePage } from "../lib/router.tsx";
-import { latestValue, previousYear, useLatest, useRevenueGrowth, type LatestRow } from "../lib/snapshot.ts";
+import { PAGES } from "../lib/meta.ts";
+import { navigate, useLocation, usePage } from "../lib/router.tsx";
+import { useLatest, useRevenueGrowth, type LatestRow } from "../lib/snapshot.ts";
+
+const FIELDS: Field[] = ["revenue", GROWTH, "operating_margin", "net_margin", "return_on_equity", "free_cash_flow"];
 
 export default function CompaniesPage() {
   usePage(PAGES.companies.title, PAGES.companies.description);
   const state = useLatest();
   const growth = useRevenueGrowth();
-  const [query, setQuery] = useState("");
+  const { params } = useLocation();
+  const [query, setQuery] = useState(params.get("find") ?? "");
+  const sector = params.get("s") ?? "";
+  const sort = readSort(params.get("sort"));
+
+  const write = (patch: { find?: string; s?: string; sort?: Sort }) => {
+    const next = { find: query, s: sector, sort: writeSort(patch.sort ?? sort), ...("find" in patch ? { find: patch.find } : {}), ...("s" in patch ? { s: patch.s } : {}) };
+    const p = new URLSearchParams(Object.entries(next).filter((e): e is [string, string] => Boolean(e[1])));
+    navigate(p.size ? `/companies?${p.toString().replace(/%3A/g, ":")}` : "/companies", { replace: true });
+  };
 
   return (
     <>
-      <PageHead title="Companies" lede="Latest filed year for each company, grouped by sector." />
+      <PageHead title="Companies" lede="The latest filed year of each company. Select a column to sort, or a tick to open the filing." />
       <div className="wrap page-body">
-      <Loaded state={state} what="the company list">
-        {({ rows }) => {
-          const q = query.trim().toLowerCase();
-          const hit = (r: LatestRow) =>
-            !q || [r.company.name, r.company.ticker, r.company.sector, ...r.company.aliases].some((s) => s.toLowerCase().includes(q));
-          const found = rows.filter(hit);
-          const sectors = [...new Set(found.map((r) => r.company.sector))].sort();
-          return (
-            <>
-              <div className="controls">
-                <label>
-                  Search by name, ticker or sector
-                  <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
-                </label>
-                <p className="muted" role="status">{fmtCount(found.length)} of {fmtCount(rows.length)} companies</p>
-              </div>
-              {found.length === 0 ? (
-                <p>No company matches "{query}". The corpus covers {fmtCount(rows.length)} companies only.</p>
-              ) : (
-                <Scroll label="Companies table">
-                  <table className="dense">
-                    <caption className="sr-only">Latest fiscal year figures by company, grouped by sector</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col" className="stick">Company</th>
-                        <th scope="col">Ticker</th>
-                        <th scope="col">Latest year</th>
-                        <th scope="col" className="num">Revenue</th>
-                        <th scope="col" className="num">Net margin</th>
-                        <th scope="col" className="num">Revenue growth</th>
-                      </tr>
-                    </thead>
-                    {sectors.map((sector) => (
-                      <tbody key={sector}>
-                        <tr className="group"><th scope="colgroup" colSpan={6}><span>{sector}</span></th></tr>
-                        {found.filter((r) => r.company.sector === sector).map((r) => {
-                          const { ticker, name, currency } = r.company;
-                          const g = growth.data?.[ticker];
-                          return (
-                            <tr key={ticker}>
-                              <th scope="row" className="stick"><Link to={`/company/${ticker}`}>{name}</Link></th>
-                              <td>{ticker}</td>
-                              <td>{r.year}</td>
-                              <td className="num"><Fig value={latestValue(r, "revenue")} unit="money" currency={currency} label={`Source for ${name} revenue ${r.year}`} source={figureSource(ticker, "revenue", r.year)} /></td>
-                              <td className="num"><Fig value={latestValue(r, "net_margin")} unit="percent" label={`Source for ${name} net margin ${r.year}`} source={figureSource(ticker, "net_margin", r.year)} /></td>
-                              <td className="num">
-                                {growth.data ? (
-                                  <Fig value={g?.percent ?? null} unit="percent" label={`Source for ${name} revenue growth ${r.year}`} source={growthSource(ticker, "revenue", previousYear(r.year), r.year)} />
-                                ) : (
-                                  <span className="missing">{growth.error ? "not loaded" : "loading"}</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    ))}
-                  </table>
-                </Scroll>
-              )}
-              <p className="muted">Fiscal years end on different dates, so two rows with the same label may not cover the same months. Money is in each company's reporting currency and is not converted.</p>
-            </>
-          );
-        }}
-      </Loaded>
+        <Loaded state={state} what="the company list">
+          {({ rows }) => {
+            const q = query.trim().toLowerCase();
+            const hit = (r: LatestRow) =>
+              !q || [r.company.name, r.company.ticker, r.company.sector, ...r.company.aliases].some((s) => s.toLowerCase().includes(q));
+            const amounts = sort.by !== "name" && isAmount(sort.by);
+            const matching = rows.filter(hit).filter((r) => !sector || r.company.sector === sector);
+            const found = sortRows(matching.filter((r) => !amounts || r.company.currency === "USD"), sort, growth.data);
+            const left = matching.length - found.length;
+            return (
+              <>
+                <div className="controls">
+                  <label>
+                    Search by name or ticker
+                    <input type="search" value={query} onChange={(e) => { setQuery(e.target.value); write({ find: e.target.value }); }} />
+                  </label>
+                  <label>
+                    Sector
+                    <select value={sector} onChange={(e) => write({ s: e.target.value })}>
+                      <option value="">All sectors</option>
+                      {[...new Set(rows.map((r) => r.company.sector))].sort().map((s) => <option key={s}>{s}</option>)}
+                    </select>
+                  </label>
+                  <p className="muted" role="status">{fmtCount(found.length)} of {fmtCount(rows.length)} companies</p>
+                </div>
+                {left > 0 && <p className="muted">Sorted by an amount, so {left === 1 ? "1 company that reports" : `${left} companies that report`} in another currency {left === 1 ? "is" : "are"} left out. Amounts are not converted.</p>}
+                {found.length === 0 ? (
+                  <p>No company matches. {fmtCount(rows.length)} companies are covered.</p>
+                ) : (
+                  <CompanyTable
+                    label="Companies" rows={found} fields={FIELDS} growth={growth.data} growthFailed={Boolean(growth.error)}
+                    sort={sort} onSort={(next) => write({ sort: next })} grouped={sort.by === "name" && !sector}
+                  />
+                )}
+                <p className="muted">
+                  Fiscal years end on different dates, so two rows with the same year may not cover the same months.
+                  {found.some((r) => r.outdated) && " Where a date is shown under the name, that year ended more than 15 months before the newest filing here, and a newer annual report may exist."}
+                </p>
+              </>
+            );
+          }}
+        </Loaded>
       </div>
     </>
   );

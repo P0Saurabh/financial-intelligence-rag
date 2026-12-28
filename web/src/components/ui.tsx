@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { MEASURES, type Measure } from "../lib/engine.ts";
 import { navigate } from "../lib/router.tsx";
 import type { Load } from "../lib/data.ts";
@@ -21,7 +21,7 @@ export function AskForm({ initial = "", label, autoFocus = false, onAsk }: {
         <input
           id="ask-input" type="text" value={q} onChange={(e) => setQ(e.target.value)}
           minLength={3} maxLength={300} required autoComplete="off" autoFocus={autoFocus}
-          placeholder="Apple revenue in FY2025?"
+          placeholder="Apple revenue over the last 5 years"
         />
         <button type="submit" className="btn primary">Ask</button>
       </div>
@@ -78,13 +78,86 @@ export function Loaded<T>({ state, what, children }: { state: Load<T>; what: str
   return <>{children(state.data)}</>;
 }
 
-/** `end` starts the table scrolled to its last column (the latest year); changing it scrolls again. */
+/**
+ * A table that may be wider than its space.
+ * It shows an edge shadow where more columns are hidden, sizes figure columns so none is cut in
+ * half, and is one tab stop: arrow keys move between the figures.
+ * `end` starts it scrolled to the last column (the latest year); changing it scrolls again.
+ */
 export function Scroll({ label, end, children }: { label: string; end?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+
   useLayoutEffect(() => {
-    if (end !== undefined) ref.current!.scrollLeft = ref.current!.scrollWidth;
+    const el = ref.current!;
+    const edges = () => {
+      el.toggleAttribute("data-before", el.scrollLeft > 1);
+      el.toggleAttribute("data-after", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    };
+    const fit = () => {
+      el.removeAttribute("data-wide");
+      el.style.removeProperty("--col");
+      const wide = el.scrollWidth > el.clientWidth + 1;
+      el.toggleAttribute("data-wide", wide);
+      if (wide && end !== undefined) {
+        const cells = [...el.querySelectorAll<HTMLElement>("thead th.num")];
+        const space = el.clientWidth - (el.querySelector<HTMLElement>("thead .stick")?.offsetWidth ?? 0);
+        const widest = Math.max(...cells.map((c) => c.offsetWidth));
+        const count = Math.max(1, Math.floor(space / widest));
+        if (cells.length >= count) el.style.setProperty("--col", `${Math.floor(space / count)}px`);
+        el.scrollLeft = el.scrollWidth;
+      }
+      if (wide) el.tabIndex = 0;
+      else el.removeAttribute("tabindex");
+      edges();
+    };
+    fit();
+    let width = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      fit();
+    });
+    ro.observe(el);
+    el.addEventListener("scroll", edges, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener("scroll", edges); };
   }, [end]);
-  return <div ref={ref} className="scroll" role="region" aria-label={label} tabIndex={0}>{children}</div>;
+
+  // One figure takes the tab stop. New rows arrive with a stop of their own, so this runs each time.
+  useLayoutEffect(() => {
+    const ticks = [...ref.current!.querySelectorAll<HTMLElement>("td .tick")];
+    const current = ticks.find((t) => t === document.activeElement) ?? ticks[0];
+    ticks.forEach((t) => { t.tabIndex = t === current ? 0 : -1; });
+  });
+
+  const onKey = (e: KeyboardEvent) => {
+    const from = (e.target as HTMLElement).closest<HTMLElement>("td .tick");
+    const move = ({ ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] } as Record<string, [number, number]>)[e.key];
+    if (!from || !move) return;
+    e.preventDefault();
+    const cell = from.closest("td")!;
+    const rows = [...ref.current!.querySelectorAll("tr")];
+    let row = rows.indexOf(cell.parentElement as HTMLTableRowElement);
+    let column = cell.cellIndex;
+    for (;;) {
+      row += move[0];
+      column += move[1];
+      const next = rows[row]?.cells[column];
+      if (!rows[row] || (move[1] && !next)) return;
+      const tick = next?.querySelector<HTMLElement>("td .tick");
+      if (!tick) continue;
+      from.tabIndex = -1;
+      tick.tabIndex = 0;
+      tick.focus();
+      return;
+    }
+  };
+
+  return (
+    <>
+      <div ref={ref} className="scroll" role="region" aria-label={label} onKeyDown={onKey}>{children}</div>
+      <p className="scroll-hint">{end !== undefined ? "Scroll the table left for earlier years." : "Scroll the table sideways for more columns."}</p>
+    </>
+  );
 }
 
 export function CopyButton({ text, children }: { text: () => string; children: ReactNode }) {

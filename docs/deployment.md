@@ -73,7 +73,34 @@ Then follow steps 2 to 4 below.
 .\.venv\Scripts\python.exe scripts\prepare_demo.py --document-id APPROVED_ID --confirm-public
 ```
 
-2. Configure a separate environment file, setting `DATA_VOLUME=./data/demo`, `APP_ENV=production`, `PUBLIC_READONLY_DEMO=true`, `ENABLE_ADMIN_ENDPOINTS=false`, `OMNIFEX_API_KEY=` and the actual frontend/backend origins. The Docker compose backend uses `/app/data/processed/metadata.db`; the selected demo corpus is mounted there. In public mode, the API does not persist research runs or call Ollama.
+2. Create `.env.demo.local` with these values and your real frontend and backend addresses. Git ignores that name.
+
+```dotenv
+OMNIFEX_ENV_FILE=.env.demo.local
+DATA_VOLUME=./data/demo
+APP_ENV=production
+PUBLIC_READONLY_DEMO=true
+ENABLE_ADMIN_ENDPOINTS=false
+SAAS_MODE=false
+OMNIFEX_API_KEY=
+CORS_ORIGINS=https://your-frontend.example
+NEXT_PUBLIC_API_BASE_URL=https://your-api.example
+```
+
+Pass the file with `--env-file` every time. Without it, Compose ignores `DATA_VOLUME` and mounts your private `./data` folder.
+
+```powershell
+docker compose --env-file .env.demo.local config
+```
+
+Check in that output that the backend volume source ends in `data/demo` and that `PUBLIC_READONLY_DEMO` is `"true"`. Variables already set in your shell override the file. Then start it:
+
+```powershell
+docker compose --env-file .env.demo.local up --build -d
+```
+
+In public mode, the API does not save research runs or call Ollama.
+
 3. Put the backend behind a resource-limited HTTPS proxy. Do not expose Qdrant or Ollama to the internet. The frontend build must use the real public API URL.
 4. Test `/api/health`, a supported TCS calculation, a missing year, a forbidden upload, and a read-only demo history request.
 

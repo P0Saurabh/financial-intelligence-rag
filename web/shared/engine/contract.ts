@@ -34,9 +34,23 @@ export interface GrowthResult {
   trace?: CalcTrace; note?: string;
 }
 
+/** Two neighbouring years whose latest filed values do not count the same thing. */
+export interface Break {
+  from: string;
+  to: string;
+  /** Plain sentence for chart notes and warnings. */
+  reason: string;
+  /** A filing shows that the two years were reported differently. False when it only cannot be ruled out. */
+  proven: boolean;
+}
+
 export interface Restatement {
   measure: MetricKey; year: string; end: string;
+  /** The filings, with their values as filed. */
   original: Citation; current: Citation;
+  /** Both values on today's share basis. The same as filed unless a stock split came between. */
+  before: string; after: string;
+  splitAdjusted: boolean;
   changePercent: string | null;
 }
 

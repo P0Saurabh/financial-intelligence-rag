@@ -68,6 +68,23 @@ function prerender(): Plugin {
   };
 }
 
+/** The dev server has only index.html, so the routes the build writes as files are served from it. */
+function devRoutes(): Plugin {
+  return {
+    name: "omnifex-dev-routes",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const path = (req.url ?? "").split("?")[0]!;
+        if (/^\/(companies|compare|screen|method|company\/[A-Za-z0-9.-]+)\/?$/.test(path))
+          // The Cloudflare plugin reads originalUrl in preference to url.
+          req.url = req.originalUrl = "/";
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), prerender(), ...(mode === "test" ? [] : [cloudflare({ remoteBindings: process.env.REMOTE_AI === "1" })])],
+  plugins: [devRoutes(), react(), prerender(), ...(mode === "test" ? [] : [cloudflare({ remoteBindings: process.env.REMOTE_AI === "1" })])],
 }));

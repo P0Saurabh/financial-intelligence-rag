@@ -40,9 +40,9 @@ Real issues encountered on Windows and their exact verified fixes.
 - **`SaaS requires a separate operator key...`** — When `SAAS_MODE=true`, keep `PUBLIC_READONLY_DEMO=false`, `ENABLE_ADMIN_ENDPOINTS=true`, set `OMNIFEX_ADMIN_KEY`, and leave `ENABLE_DENSE`, `ENABLE_LANGGRAPH`, and `ENABLE_CROSS_ENCODER` `false`.
 - **`SAAS_SEED_DB must be a separate curated public-only export...`** — Point `SAAS_SEED_DB` to an export created by `scripts/prepare_demo.py`, outside `data/tenants/`.
 
-### 9. `/admin` returns `404` or `429 Research engine busy`
+### 9. `/admin` returns `404` or `429 The service is busy`
 - **`/admin` returns `404`:** Frontend is running with `OMNIFEX_UI_SURFACE=customer`. Use `combined` (local default) or the separate `operator` frontend host.
-- **`429 Research engine busy; retry shortly.`:** Both concurrent query slots (`BoundedSemaphore(2)`) are active — wait briefly and retry.
+- **`429 The service is busy. Try again in a few seconds.`:** Both concurrent query slots (`BoundedSemaphore(2)`) stayed in use for 3 seconds. Wait briefly and retry.
 
 ### 10. Public edition: `npm run deploy` asks for credentials
 - **Cause:** The `cf` tool keeps its own sign-in and does not use a Wrangler one.

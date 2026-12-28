@@ -1,22 +1,16 @@
-import { MEASURES, type Measure } from "../lib/engine.ts";
-import { Fig, figureSource, growthSource } from "../components/source.tsx";
-import { CopyButton, Loaded, MeasureSelect, PageHead, Scroll } from "../components/ui.tsx";
+import {
+  CompanyTable, GROWTH, fieldLabel, fieldValue, isAmount, isField, readSort, sortRows, unitOf, writeSort, type Field, type Sort,
+} from "../components/company-table.tsx";
+import { CopyButton, Loaded, MeasureSelect, PageHead } from "../components/ui.tsx";
 import { PAGES } from "../lib/meta.ts";
-import { downloadCsv, fmtCount, type Unit } from "../lib/format.ts";
+import { downloadCsv, fmtCount } from "../lib/format.ts";
 import { Link, navigate, useLocation, usePage } from "../lib/router.tsx";
-import { latestValue, previousYear, useLatest, useRevenueGrowth, type LatestRow } from "../lib/snapshot.ts";
+import { useLatest, useRevenueGrowth } from "../lib/snapshot.ts";
 
-const GROWTH = "revenue_growth";
-type Field = Measure | typeof GROWTH;
 interface Rule { field: Field; op: "gt" | "lt"; value: string }
 
-const isField = (f: string): f is Field => f === GROWTH || Object.hasOwn(MEASURES, f);
-const label = (f: Field) => (f === GROWTH ? "Revenue growth" : MEASURES[f].label);
-const unitOf = (f: Field): Unit => (f === GROWTH ? "percent" : MEASURES[f].unit);
-/** Amounts in different currencies cannot share a threshold or an order. */
-const isAmount = (f: Field) => unitOf(f) === "money" || unitOf(f) === "per_share";
 const unitHint = (f: Field) =>
-  ({ percent: "%", ratio: "times", money: "US$ billion", per_share: "US$ per share", shares: "billion shares" })[unitOf(f)];
+  ({ percent: "%", points: "points", ratio: "times", money: "US$ billion", per_share: "US$ per share", shares: "billion shares" })[unitOf(f)];
 const scaleOf = (f: Field) => (unitOf(f) === "money" || unitOf(f) === "shares" ? 1e9 : 1);
 
 const PRESETS: { name: string; query: string }[] = [
@@ -34,22 +28,17 @@ function parse(params: URLSearchParams) {
     .filter(([f, op]) => isField(f ?? "") && (op === "gt" || op === "lt"))
     .map(([field, op, value]) => ({ field: field as Field, op: op as Rule["op"], value: value ?? "" }))
     .slice(0, 4);
-  const [sortField = "", dir] = (params.get("sort") ?? "").split(":");
-  return {
-    rules,
-    sector: params.get("s") ?? "",
-    sort: isField(sortField) || sortField === "name" ? (sortField as Field | "name") : "name",
-    dir: dir === "desc" ? ("desc" as const) : ("asc" as const),
-  };
+  return { rules, sector: params.get("s") ?? "", sort: readSort(params.get("sort")) };
 }
 
-type State = ReturnType<typeof parse>;
+interface State { rules: Rule[]; sector: string; sort: Sort }
 
 function write(s: State) {
   const p = new URLSearchParams();
   if (s.sector) p.set("s", s.sector);
   if (s.rules.length) p.set("r", s.rules.map((r) => `${r.field}:${r.op}:${r.value}`).join(","));
-  if (s.sort !== "name" || s.dir !== "asc") p.set("sort", `${s.sort}:${s.dir}`);
+  const sort = writeSort(s.sort);
+  if (sort) p.set("sort", sort);
   const q = p.toString().replace(/%3A/g, ":").replace(/%2C/g, ",");
   navigate(q ? `/screen?${q}` : "/screen", { replace: true });
 }
@@ -68,44 +57,29 @@ export default function ScreenPage() {
       <div className="wrap page-body">
       <Loaded state={latest} what="the screening data">
         {({ rows }) => {
-          const get = (r: LatestRow, f: Field) => (f === GROWTH ? growth.data?.[r.company.ticker]?.percent ?? null : latestValue(r, f));
-          const usdOnly = state.rules.some((r) => isAmount(r.field) && r.value !== "") || (state.sort !== "name" && isAmount(state.sort));
-          const waiting = !growth.data && (state.sort === GROWTH || state.rules.some((r) => r.field === GROWTH));
+          const { by } = state.sort;
           const active = state.rules.filter((r) => r.value !== "" && Number.isFinite(Number(r.value)));
-          const columns = [...new Set<Field>(["revenue", "net_margin", GROWTH, ...state.rules.map((r) => r.field), ...(state.sort === "name" ? [] : [state.sort])])];
-          const found = rows
+          const usdOnly = active.some((r) => isAmount(r.field)) || (by !== "name" && isAmount(by));
+          const waiting = !growth.data && !growth.error && (by === GROWTH || active.some((r) => r.field === GROWTH));
+          const columns = [...new Set<Field>(["revenue", "net_margin", GROWTH, ...state.rules.map((r) => r.field), ...(by === "name" ? [] : [by])])];
+          const matching = rows
             .filter((r) => !state.sector || r.company.sector === state.sector)
             .filter((r) => !usdOnly || r.company.currency === "USD")
             .filter((r) =>
               active.every((rule) => {
-                const v = get(r, rule.field);
+                const v = fieldValue(r, rule.field, growth.data);
                 if (v == null) return false;
                 const n = Number(v) / scaleOf(rule.field);
                 return rule.op === "gt" ? n > Number(rule.value) : n < Number(rule.value);
               }),
-            )
-            .sort((a, b) => {
-              const sign = state.dir === "asc" ? 1 : -1;
-              if (state.sort === "name") return sign * a.company.name.localeCompare(b.company.name);
-              const [x, y] = [get(a, state.sort), get(b, state.sort)];
-              if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
-              return sign * (Number(x) - Number(y));
-            });
+            );
+          const found = sortRows(matching, state.sort, growth.data);
           const sectors = [...new Set(rows.map((r) => r.company.sector))].sort();
-
-          const header = (f: Field | "name", text: string, className?: string) => (
-            <th key={f} scope="col" className={className} aria-sort={state.sort === f ? (state.dir === "asc" ? "ascending" : "descending") : "none"}>
-              <button type="button" className="sort" onClick={() => set({ sort: f, dir: state.sort === f ? (state.dir === "asc" ? "desc" : "asc") : f === "name" ? "asc" : "desc" })}>
-                {text}
-                <span aria-hidden="true">{state.sort === f ? (state.dir === "asc" ? " ↑" : " ↓") : ""}</span>
-              </button>
-            </th>
-          );
 
           return (
             <>
               <p className="presets">
-                Start from:{" "}
+                <span className="muted">Start from</span>
                 {PRESETS.map((p) => <Link key={p.name} to={`/screen?${p.query}`} onClick={(e) => { e.preventDefault(); navigate(`/screen?${p.query}`, { replace: true }); }}>{p.name}</Link>)}
               </p>
               <fieldset className="rules">
@@ -118,7 +92,7 @@ export default function ScreenPage() {
                   </select>
                 </label>
                 {state.rules.map((rule, i) => (
-                  <div className="rule" key={i}>
+                  <div className="rule" key={i} role="group" aria-label={`Rule ${i + 1}`}>
                     <label>
                       Measure
                       <MeasureSelect value={rule.field} extra={[{ key: GROWTH, label: "Revenue growth" }]} onChange={(v) => setRule(i, { field: v as Field })} />
@@ -131,7 +105,7 @@ export default function ScreenPage() {
                       </select>
                     </label>
                     <label>
-                      {unitHint(rule.field)}
+                      Value, {unitHint(rule.field)}
                       <input type="number" step="any" inputMode="decimal" value={rule.value} onChange={(e) => setRule(i, { value: e.target.value })} />
                     </label>
                     <button type="button" className="linkish" aria-label={`Remove rule ${i + 1}`} onClick={() => set({ rules: state.rules.filter((_, j) => j !== i) })}>Remove</button>
@@ -145,55 +119,24 @@ export default function ScreenPage() {
                 </p>
               </fieldset>
 
+              {!waiting && <p role="status" className="count"><strong>{fmtCount(found.length)}</strong> of {fmtCount(rows.length)} companies match.</p>}
               {usdOnly && <p className="muted">Comparing amounts, so only companies that report in US dollars are listed. Amounts are not converted.</p>}
               {growth.error && <p className="neg" role="alert">Revenue growth could not be loaded. {growth.error}</p>}
               {waiting ? (
                 <p role="status" className="muted loading">Calculating revenue growth from the filings…</p>
               ) : (
                 <>
-                  <p role="status"><strong>{fmtCount(found.length)}</strong> of {fmtCount(rows.length)} companies match.</p>
                   {found.length === 0 ? (
                     <p>No company meets every rule. Loosen one, or clear the filters.</p>
                   ) : (
-                    <Scroll label="Screening results">
-                      <table className="dense">
-                        <caption className="sr-only">Companies matching the filters, latest fiscal year</caption>
-                        <thead>
-                          <tr>
-                            {header("name", "Company", "stick")}
-                            <th scope="col">Year</th>
-                            {columns.map((f) => header(f, label(f), "num"))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {found.map((r) => {
-                            const { ticker, name, currency } = r.company;
-                            return (
-                              <tr key={ticker}>
-                                <th scope="row" className="stick"><Link to={`/company/${ticker}`}>{name}</Link></th>
-                                <td>{r.year}</td>
-                                {columns.map((f) => (
-                                  <td className="num" key={f}>
-                                    <Fig
-                                      value={get(r, f)} unit={unitOf(f)} currency={currency}
-                                      label={`Source for ${name} ${label(f).toLowerCase()} ${r.year}`}
-                                      source={f === GROWTH ? growthSource(ticker, "revenue", previousYear(r.year), r.year) : figureSource(ticker, f, r.year)}
-                                    />
-                                  </td>
-                                ))}
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </Scroll>
+                    <CompanyTable label="Matching companies" rows={found} fields={columns} growth={growth.data} growthFailed={Boolean(growth.error)} sort={state.sort} onSort={(sort) => set({ sort })} />
                   )}
                   <p className="actions">
                     <button
                       type="button" className="btn" disabled={!found.length}
                       onClick={() => downloadCsv("omnifex-screen.csv", [
-                        ["company", "ticker", "sector", "fiscal_year", "currency", ...columns.map((f) => `${label(f)} (${unitOf(f)})`)],
-                        ...found.map((r) => [r.company.name, r.company.ticker, r.company.sector, r.year, r.company.currency, ...columns.map((f) => get(r, f))]),
+                        ["company", "ticker", "sector", "fiscal_year", "currency", ...columns.map((f) => `${fieldLabel(f)} (${unitOf(f)})`)],
+                        ...found.map((r) => [r.company.name, r.company.ticker, r.company.sector, r.year, r.company.currency, ...columns.map((f) => fieldValue(r, f, growth.data))]),
                       ])}
                     >
                       Download CSV

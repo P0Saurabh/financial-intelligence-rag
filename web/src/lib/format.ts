@@ -3,8 +3,11 @@ import type { CalcTrace } from "../../shared/types.ts";
 
 export type Unit = CalcTrace["unit"];
 
+/** Sentences and figures on the page use a true minus sign. Data that is exported keeps the hyphen. */
+export const minus = (text: string) => text.replace(/(^|[\s(|])-(?=[$\d]|[A-Z]{3} \d)/g, "$1\u2212");
+
 export const fmt = (value: string, unit: Unit, currency?: string, compact = true) =>
-  formatValue(value, unit, currency, compact);
+  minus(formatValue(value, unit, currency, compact));
 
 export const isNegative = (v: string | null | undefined) => !!v && v.startsWith("-") && /[1-9]/.test(v);
 

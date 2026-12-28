@@ -2,7 +2,8 @@ import type { Corpus } from "../shared/engine/contract.ts";
 import type { CompanyFile, CorpusIndex, Snapshot } from "../shared/types.ts";
 import type { Env } from "./env.ts";
 
-const COMPANY_CACHE_SIZE = 16;
+// Rankings by growth or for an earlier year read every company, about 1.4 MB in all.
+const COMPANY_CACHE_SIZE = 80;
 
 interface Cache {
   index?: Promise<CorpusIndex>;

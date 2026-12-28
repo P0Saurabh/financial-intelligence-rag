@@ -25,7 +25,7 @@ The rest of this file describes the private edition.
 
 - 145 document records across 77 unique companies, 15,638 indexed chunks, 1,224 structured facts in the local research database (not bundled in Git).
 - 64 TCS official-datasheet facts, 6 reviewed Wipro IFRS facts, 1,071 SEC EDGAR `10-K`/`20-F` XBRL facts (58 major companies including `INFY`, `WIT`, `AAPL`, `MSFT`, `NVDA`, `GOOGL`, `AMZN`, `META`, `JPM`, etc.), and 83 regex-extracted candidates requiring source review.
-- 31 automated tests passed; Next.js production build passed. (25 December 2026: 33 private-edition tests, 89 public-data tests and more than 1,100 public-site tests pass. The Next.js build was not re-run.)
+- 31 automated tests passed; Next.js production build passed. (28 December 2026: 234 backend and data tests and more than 1,200 public-site tests pass, and both production builds pass.)
 - TCS FY2026 revenue: 2,670,210 INR million; FY2025–FY2026 revenue growth 4.58%; FY2026 net margin 19.87%. These are reproduced from locally indexed official datasheet records, not current market data.
 - Missing years, unsupported queries and incomplete comparisons abstain rather than invent numbers.
 

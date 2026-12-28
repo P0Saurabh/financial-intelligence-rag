@@ -25,9 +25,7 @@ if __name__ == "__main__":
     store = MetadataStore(get_settings().sqlite_path)
     facts = store.query_facts(companies=[args.company])
     for f in facts:
-        if not (f.notes or "").startswith("regex_extracted") or (
-            args.fact_id and f.fact_id != args.fact_id
-        ):
+        if not f.pending_review or (args.fact_id and f.fact_id != args.fact_id):
             continue
         chunk = store.get_chunk(f.evidence_id)
         print(

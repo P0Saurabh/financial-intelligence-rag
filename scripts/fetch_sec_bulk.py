@@ -11,6 +11,7 @@ Respects SEC fair-access policy:
 
 Usage:
   python scripts/fetch_sec_bulk.py --user-agent "OmnifexAI-Portfolio name@example.com" --ingest
+  Add --refresh to download files that are already saved.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from fetch_sec_edgar_facts import (
     extract_annual_facts,
     fetch_company_facts,
     ingest_into_store,
+    write_atomically,
 )
 
 # 60 major public companies across IT services, Tech, Semis, Finance, Healthcare, Consumer, Energy, Industrials
@@ -128,6 +130,9 @@ def main() -> None:
     parser.add_argument("--min-year", type=int, default=2021)
     parser.add_argument("--delay", type=float, default=0.22, help="Seconds between requests (>=0.15s).")
     parser.add_argument("--limit", type=int, default=0, help="Optional cap on number of companies (0 = all).")
+    parser.add_argument(
+        "--refresh", action="store_true", help="Download again even when a saved file exists."
+    )
     parser.add_argument("--ingest", action="store_true", help="Ingest facts and evidence chunks into SQLite.")
     parser.add_argument(
         "--db",
@@ -160,13 +165,13 @@ def main() -> None:
 
         raw_path = out_dir / f"CIK{cik}.json"
         try:
-            if raw_path.exists():
+            if raw_path.exists() and not args.refresh:
                 raw = raw_path.read_bytes()
                 payload = json.loads(raw.decode("utf-8"))
                 cached = True
             else:
                 raw, payload = fetch_company_facts(cik, args.user_agent)
-                raw_path.write_bytes(raw)
+                write_atomically(raw_path, raw)
                 cached = False
                 time.sleep(delay)
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:

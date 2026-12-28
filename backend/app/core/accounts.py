@@ -21,6 +21,7 @@ class AccountStore:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "accounts.sqlite3"
+        self._stores: dict[str, MetadataStore] = {}
         with self.connect() as conn:
             conn.executescript("""
                 CREATE TABLE IF NOT EXISTS accounts (
@@ -139,4 +140,7 @@ class AccountStore:
         return self.root / "workspaces" / account_id
 
     def store(self, account_id: str) -> MetadataStore:
-        return MetadataStore(self.directory(account_id) / "metadata.db")
+        # Opening a store prepares its tables, which needs a write lock, so do that only once.
+        if account_id not in self._stores:
+            self._stores[account_id] = MetadataStore(self.directory(account_id) / "metadata.db")
+        return self._stores[account_id]

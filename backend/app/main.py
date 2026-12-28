@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+import sqlite3
 import uuid
 from pathlib import Path
+from threading import BoundedSemaphore, Lock
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app import __version__
 from app.agents.workflow import ResearchWorkflow
@@ -70,9 +76,10 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
         persist_runs=not cfg.public_readonly_demo,
     )
 
-    from threading import BoundedSemaphore
-
     app.state.query_slots = BoundedSemaphore(2)
+    app.state.parse_slots = asyncio.Semaphore(2)
+    app.state.account_workflows = {}
+    app.state.workflow_lock = Lock()
     app.state.settings = cfg
     app.state.accounts = AccountStore(cfg.saas_data_dir) if cfg.saas_mode else None
     app.state.seed = None
@@ -109,10 +116,22 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
     async def security_and_request_id(request: Request, call_next):
         request_id = request.headers.get("X-Request-ID", f"req_{uuid.uuid4().hex[:10]}")
 
+        # Count every request, including ones that fail authentication, so keys cannot be guessed
+        # without limit. The health check and CORS preflight are exempt.
+        if request.url.path != "/api/health" and request.method != "OPTIONS":
+            client_ip = request.client.host if request.client else "unknown"
+            allowed, retry_after = limiter.allow(client_ip)
+            if not allowed:
+                resp = JSONResponse(
+                    status_code=429,
+                    content={"detail": "Rate limit exceeded. Please retry shortly."},
+                    headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
+                )
+                apply_security_headers(resp, request.url.path)
+                return resp
+
         # Reject oversized requests before multipart parsing, including a bounded overhead.
         if request.url.path == "/api/documents/upload" and request.method == "POST":
-            from fastapi.responses import JSONResponse
-
             length = request.headers.get("content-length")
             if (
                 length is None
@@ -124,7 +143,7 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
                 )
                 apply_security_headers(resp, request.url.path)
                 return resp
-        # 1. Optional API key check (active when OMNIFEX_API_KEY is configured)
+        # Optional API key check (active when OMNIFEX_API_KEY is configured)
         # Operator credentials never travel through the customer workspace key.
         import secrets
 
@@ -135,7 +154,6 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
         request.state.account = None
         request.state.operator = is_operator
         if cfg.saas_mode:
-            from fastapi.responses import JSONResponse
             from starlette.concurrency import run_in_threadpool
 
             token = request.headers.get("Authorization", "").removeprefix("Bearer ")
@@ -150,25 +168,29 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
             apply_security_headers(auth_error, request.url.path)
             return auth_error
 
-        # 2. Sliding-window rate limit (exempt health check & CORS preflight)
-        if request.url.path != "/api/health" and request.method != "OPTIONS":
-            client_ip = request.client.host if request.client else "unknown"
-            allowed, retry_after = limiter.allow(client_ip)
-            if not allowed:
-                from fastapi.responses import JSONResponse
-
-                resp = JSONResponse(
-                    status_code=429,
-                    content={"detail": "Rate limit exceeded. Please retry shortly."},
-                    headers={"Retry-After": str(retry_after), "X-Request-ID": request_id},
-                )
-                apply_security_headers(resp, request.url.path)
-                return resp
-
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         apply_security_headers(response, request.url.path)
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError):
+        try:
+            return await request_validation_exception_handler(request, exc)
+        except ValueError:
+            # The rejected input itself cannot be written as JSON (NaN or broken Unicode).
+            detail = [{key: e[key] for key in ("type", "loc", "msg")} for e in exc.errors()]
+            return JSONResponse(status_code=422, content={"detail": detail})
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def database_error(request: Request, exc: sqlite3.OperationalError):
+        if "locked" not in str(exc) and "busy" not in str(exc):
+            raise exc
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "The database is busy. Please retry shortly."},
+            headers={"Retry-After": "5"},
+        )
 
     # CORS must wrap auth and body-limit middleware, so rejected cross-origin requests
     # still return meaningful HTTP errors and upload preflights succeed.

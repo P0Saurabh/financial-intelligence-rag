@@ -20,13 +20,13 @@ const SCALES: [Decimal, string][] = [
   [new D("1e12"), "T"], [new D("1e9"), "B"], [new D("1e6"), "M"], [new D("1e3"), "K"],
 ];
 
-function short(abs: Decimal): string {
+function short(abs: Decimal, digits = 1): string {
   for (let i = 0; i < SCALES.length; i++) {
     const [size, suffix] = SCALES[i]!;
     if (abs.lt(size)) continue;
-    const scaled = abs.div(size).toFixed(1);
+    const scaled = abs.div(size).toFixed(digits);
     // 999.96B rounds to 1000.0B; promote it to the next unit.
-    if (i > 0 && scaled === "1000.0") return `1.0${SCALES[i - 1]![1]}`;
+    if (i > 0 && Number(scaled) === 1000) return `${new D(1).toFixed(digits)}${SCALES[i - 1]![1]}`;
     return `${scaled}${suffix}`;
   }
   return group(abs.toFixed(abs.isInteger() ? 0 : 2));
@@ -40,6 +40,18 @@ export function formatDate(iso: string): string {
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : iso;
 }
 
+/** A count with more decimals than usual: "1.095B". */
+export const formatCount = (value: string, digits: number): string => short(new D(value).abs(), digits);
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+export const monthName = (month: number): string => MONTH_NAMES[month - 1]!;
+
+/** An amount with more decimals than usual, for telling two close ones apart: "$7.49B". */
+export function formatClose(value: string, currency: string, digits: number): string {
+  const number = new D(value);
+  return `${number.isNegative() && !number.isZero() ? "-" : ""}${symbol(currency)}${short(number.abs(), digits)}`;
+}
+
 export function formatValue(
   value: string, unit: CalcTrace["unit"], currency = "USD", compact = true,
 ): string {
@@ -48,7 +60,10 @@ export function formatValue(
   const abs = number.abs();
   switch (unit) {
     case "percent":
-      return `${sign}${abs.toFixed(compact ? 1 : 2)}%`;
+      // One decimal reads well; a small figure keeps two, so it is not shown as zero.
+      return `${sign}${group(abs.toFixed(compact && (abs.isZero() || abs.gte("0.1")) ? 1 : 2))}%`;
+    case "points":
+      return `${sign}${group(abs.toFixed(compact && (abs.isZero() || abs.gte("0.1")) ? 1 : 2))} points`;
     case "ratio":
       return `${sign}${abs.toFixed(2)}`;
     case "per_share":

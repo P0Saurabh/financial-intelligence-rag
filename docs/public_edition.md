@@ -7,7 +7,11 @@ A zero-cost public deployment of the project: one Cloudflare Worker plus static 
 1. **Code calculates, never a model.** All arithmetic uses decimal.js. Workers AI never produces or triggers an answer. For a declined question it may propose a `Plan`; the plan is validated, turned back into a standard question by code, and offered as a suggestion the visitor can choose to ask.
 2. **Every figure names its filing.** Each value carries accession number, form, filing date and XBRL tag, and links to sec.gov.
 3. **Decline rather than guess.** Every word of a question must be understood: part of a recognised phrase, or on a short list of harmless filler. One unread word ("Apple *greater China* revenue") declines the question and names the word. A declined answer offers questions that do work.
-4. **Like for like.** Growth uses a filing that reports both years. If none exists and either value was restated, the answer carries a warning.
+4. **Like for like.** Growth uses a filing that reports both years. The latest values of two neighbouring years can still count different things, because a later filing recast one and not the other. `web/shared/engine/breaks.ts` finds those places, and they change the answer:
+   - A single year is not called "up" or "down" from a year on another basis. Where one filing reports both years, its two figures are given instead.
+   - A trend, CAGR or change that runs across such a place says so in the headline and names the years. A CAGR also offers the longest stretch without one.
+   - Charts draw the join as a dotted line. A growth answer charts the two figures it used.
+   - Where the figure first filed for a year is not in the data (the filer used another tag, for example Microsoft revenue for FY2016 and FY2017), the answer does not claim that it was never changed.
 5. **Free by construction.** Every page, including Ask, reads static files and calculates in the browser with the same engine the API uses. The Worker runs only for rephrasing suggestions, API and MCP calls, and paths that do not exist.
 
 ## Layout
@@ -28,6 +32,15 @@ A zero-cost public deployment of the project: one Cloudflare Worker plus static 
 - Every filing's value for a period is kept, so restatements are visible. The current value is the latest filed.
 - Tags are chosen per measure in a fixed order, per year. A filing contributes at most one value per measure and year.
 - Reporting currency is kept as filed (USD, CAD, TWD...). Currencies are never converted. Ratios may be compared across currencies; amounts may not.
+- Two years are "not like for like" when the filing that reports both disagrees with the latest value of either. When no filing in the data reports both, the answer says that this cannot be confirmed, and no more than that. Per share figures that differ only by the rounding of a stock split count as the same.
+- A year without a figure is a gap in a chart, never joined over, and the answer names it with the reason: not in the data, or not meaningful because equity was zero or negative.
+- Free cash flow and its margin are not given for the six large banks, because their operating cash flow moves with deposits, loans and trading. Rankings leave them out and say so.
+- "Last year" is the calendar year before the newest filing in the data, read as the fiscal year that ended in it. "The latest year" and "last fiscal year" are the newest year each company has filed.
+- A figure more than two years older than the company's newest filing is not given as its current one. The answer declines and offers the year by name.
+- A change between two percentages is given in points. From or to a loss, the two amounts are given without a percentage.
+- A list that names a group and a measure but no direction ("banks by net margin") runs from the highest, and the answer says so.
+- Several companies over several years are shown up to the latest year they have all filed, and year ends more than three months apart are named.
+- A company whose latest year ended more than 15 months before the newest filing in the data is marked, because a newer annual report may exist.
 - Ratios use year-end balances, not averages, and say so.
 - Values are as filed. Filer errors are left out, never rescaled or sign-flipped: a figure exactly 1,000, 1,000,000 or 1,000,000,000 times smaller than another filing's figure for the same period; a diluted share count more than 500x away from net profit / EPS or from the company's median count; a negative figure for a measure that cannot be negative (GE's buybacks for FY2012-16).
 - A measure whose only tag covers part of what its name says is omitted, not shown.

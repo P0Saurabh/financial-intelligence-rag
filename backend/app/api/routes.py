@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -23,6 +24,8 @@ from app.ingestion.store import MetadataStore
 from app.ingestion.validator import ValidationError, validate_ingest_url, validate_pdf_bytes
 from app.parsing.fact_extractor import extract_facts_from_chunks
 from app.parsing.pdf_parser import parse_pdf_file
+from app.reasoning.companies import CompanyIndex
+from app.reasoning.question import normalize_fiscal_year
 from app.schemas.documents import (
     CompareRequest,
     CompareResponse,
@@ -36,6 +39,10 @@ from app.schemas.documents import (
 )
 
 router = APIRouter(prefix="/api")
+MAX_CACHED_WORKFLOWS = 16
+QUERY_WAIT_SECONDS = 3
+REVIEW_APPROVED = "human_reviewed:source_checked"
+REVIEW_REJECTED = "regex_extracted:rejected"
 
 
 def app_settings(request: Request) -> Settings:
@@ -61,7 +68,7 @@ def admin_overview(request: Request) -> dict[str, Any]:
         "document_count": len(docs),
         "chunk_count": store.chunk_count(),
         "fact_count": len(facts),
-        "pending_review": sum((f.notes or "").startswith("regex_extracted") and "rejected" not in (f.notes or "") for f in facts),
+        "pending_review": sum(f.pending_review for f in facts),
         "retrieval": "BM25 + optional dense" if settings.enable_dense else "BM25",
         "langgraph_enabled": settings.enable_langgraph,
         "operator_key_required": bool(settings.omnifex_admin_key),
@@ -90,11 +97,26 @@ def raw_directory(request: Request, settings: Settings) -> Path:
     return settings.data_raw_dir
 
 
+def account_workflow(request: Request, account_id: str) -> ResearchWorkflow:
+    """Keep recent customers' search indexes in memory instead of rebuilding them per question."""
+    cfg = request.app.state.settings
+    with request.app.state.workflow_lock:
+        cache = request.app.state.account_workflows
+        workflow = cache.pop(account_id, None) or ResearchWorkflow(
+            store=get_store(request),
+            max_retries=cfg.max_retrieval_retries,
+            max_subqueries=cfg.max_subqueries,
+            persist_runs=True,
+        )
+        cache[account_id] = workflow
+        if len(cache) > MAX_CACHED_WORKFLOWS:
+            cache.pop(next(iter(cache)))
+        return workflow
+
+
 def get_workflow(request: Request) -> ResearchWorkflow:
     if request.state.account:
-        cfg = request.app.state.settings
-        return ResearchWorkflow(store=get_store(request), max_retries=cfg.max_retrieval_retries,
-                                max_subqueries=cfg.max_subqueries, persist_runs=True)
+        return account_workflow(request, request.state.account["id"])
     return request.app.state.workflow
 
 
@@ -183,7 +205,8 @@ async def upload_document(
         parser_version="pending_parse",
     )
     try:
-        pages, parser_version = await run_in_threadpool(parse_pdf_file, saved_path)
+        async with request.app.state.parse_slots:
+            pages, parser_version = await run_in_threadpool(parse_pdf_file, saved_path)
         doc = doc.model_copy(
             update={
                 "parser_version": parser_version,
@@ -264,8 +287,9 @@ def research_query(
     workflow: ResearchWorkflow = Depends(get_workflow),
 ) -> ResearchQueryResponse:
     slots = request.app.state.query_slots
-    if not slots.acquire(blocking=False):
-        raise HTTPException(status_code=429, detail="Research engine busy; retry shortly.")
+    # A question takes milliseconds, so a short wait beats sending the reader an error.
+    if not slots.acquire(timeout=QUERY_WAIT_SECONDS):
+        raise HTTPException(status_code=429, detail="The service is busy. Try again in a few seconds.")
     try:
         graph = getattr(workflow, "graph", None)
         if request.state.account:
@@ -285,16 +309,19 @@ def research_compare(
     store: MetadataStore = Depends(get_store),
 ) -> CompareResponse:
     research_id = f"cmp_{uuid.uuid4().hex[:12]}"
-    facts = store.query_facts(
-        companies=body.companies,
-        fiscal_years=body.fiscal_years,
+    companies = CompanyIndex(store.list_documents())
+    library_names = {c: companies.resolve(c) for c in body.companies}
+    fiscal_years = list(dict.fromkeys(normalize_fiscal_year(y) for y in body.fiscal_years))
+    raw = store.query_facts(
+        companies=list(library_names.values()),
+        fiscal_years=fiscal_years,
         metrics=body.metrics,
         reporting_basis=body.reporting_basis,
     )
     facts = ResearchWorkflow._dedupe_preferred_facts(
         [
             f
-            for f in facts
+            for f in raw
             if ResearchWorkflow.fact_matches_source(f, store.get_chunk(f.evidence_id))
         ]
     )
@@ -303,15 +330,16 @@ def research_compare(
     }
     rows: list[dict[str, Any]] = []
     missing: list[str] = []
+    gaps: list[tuple[str, str, str]] = []
     for comp in body.companies:
-        for fy in body.fiscal_years:
+        for fy in fiscal_years:
             row: dict[str, Any] = {
                 "company": comp,
-                "fiscal_year": fy.upper(),
+                "fiscal_year": fy,
                 "reporting_basis": body.reporting_basis.value,
             }
             for metric in body.metrics:
-                key = (comp.lower(), fy.upper(), metric.lower())
+                key = (library_names[comp].lower(), fy, metric.lower())
                 fact = index.get(key)
                 if fact:
                     row[metric] = {
@@ -322,7 +350,8 @@ def research_compare(
                     }
                 else:
                     row[metric] = None
-                    missing.append(f"{comp} {fy.upper()} {metric}")
+                    missing.append(f"{comp} {fy} {metric}")
+                    gaps.append((library_names[comp], fy, metric.lower()))
             rows.append(row)
     currencies = {f.currency.upper() for f in facts}
     warnings = (
@@ -331,10 +360,11 @@ def research_compare(
     return CompareResponse(
         research_id=research_id,
         companies=body.companies,
-        fiscal_years=[y.upper() for y in body.fiscal_years],
+        fiscal_years=fiscal_years,
         metrics=body.metrics,
         rows=rows,
         missing_data=missing,
+        missing_reasons=ResearchWorkflow.explain_gaps(store, body.reporting_basis, gaps, raw),
         warnings=warnings,
     )
 
@@ -395,8 +425,11 @@ def get_evaluation_results(
     parsed = []
     for f in files:
         try:
-            parsed.append(json.loads(f.read_text(encoding="utf-8")))
-        except json.JSONDecodeError:
+            run = json.loads(f.read_text(encoding="utf-8"))
+            # Every question's full answer is in the file. The list needs only the scores.
+            run.pop("records", None)
+            parsed.append(run)
+        except (json.JSONDecodeError, AttributeError):
             continue
     return {"results": parsed}
 
@@ -475,22 +508,52 @@ class ReviewRequest(BaseModel):
 @router.get("/admin/facts/pending", dependencies=[Depends(require_admin)])
 def pending_facts(request: Request):
     store = request.app.state.store
-    facts = [f for f in store.query_facts()
-             if (f.notes or "").startswith("regex_extracted") and "rejected" not in (f.notes or "")]
-    return [{"fact": f, "source": store.get_chunk(f.evidence_id)} for f in facts[:100]]
+    facts = [f for f in store.query_facts() if f.pending_review]
+    names = {d.document_id: d.filename for d in store.list_documents()}
+    raw = request.app.state.settings.data_raw_dir
+    pending = []
+    for fact in facts[:100]:
+        source = store.get_chunk(fact.evidence_id)
+        document_id = source.document_id if source else ""
+        pending.append({
+            "fact": fact, "source": source, "filename": names.get(document_id),
+            "original_stored": bool(document_id) and (raw / f"{document_id}.pdf").is_file(),
+        })
+    return pending
 
 
 @router.post("/admin/facts/{fact_id}/review", dependencies=[Depends(require_admin)])
 def review_fact(fact_id: str, body: ReviewRequest, request: Request):
     store = request.app.state.store
     fact = next((f for f in store.query_facts() if f.fact_id == fact_id), None)
-    if not fact or not (fact.notes or "").startswith("regex_extracted") or "rejected" in (fact.notes or ""):
+    if not fact or not fact.pending_review:
         raise HTTPException(status_code=404, detail="Pending fact not found.")
     if body.approved and (not body.source_checked or not ResearchWorkflow.fact_matches_source(fact, store.get_chunk(fact.evidence_id))):
         raise HTTPException(status_code=422, detail="Confirm original source review and matching provenance before approval.")
-    notes = "human_reviewed:source_checked" if body.approved else "regex_extracted:rejected"
+    notes = REVIEW_APPROVED if body.approved else REVIEW_REJECTED
     store.add_facts([fact.model_copy(update={"notes": notes})])
     return {"status": "approved" if body.approved else "rejected"}
+
+
+@router.post("/admin/facts/{fact_id}/restore", dependencies=[Depends(require_admin)])
+def restore_fact(fact_id: str, request: Request):
+    """Undo an approval or a rejection: the figure waits for review again and answers stop using it."""
+    store = request.app.state.store
+    fact = next((f for f in store.query_facts() if f.fact_id == fact_id), None)
+    if not fact or fact.notes not in {REVIEW_APPROVED, REVIEW_REJECTED}:
+        raise HTTPException(status_code=404, detail="Reviewed fact not found.")
+    store.add_facts([fact.model_copy(update={"notes": "regex_extracted_requires_verification"})])
+    return {"status": "pending"}
+
+
+@router.get("/admin/documents/{document_id}/file", dependencies=[Depends(require_admin)])
+def original_file(document_id: str, request: Request, settings: Settings = Depends(app_settings)):
+    """The uploaded PDF, so that a figure can be checked against it."""
+    document = request.app.state.store.get_document(document_id)
+    path = settings.data_raw_dir / f"{document_id}.pdf"
+    if not document or not path.is_file():
+        raise HTTPException(status_code=404, detail="The original file is not stored here.")
+    return FileResponse(path, media_type="application/pdf", filename=document.filename, content_disposition_type="inline")
 
 
 

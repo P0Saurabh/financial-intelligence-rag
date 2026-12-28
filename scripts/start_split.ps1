@@ -28,7 +28,7 @@ try {
         $key = & (Join-Path $root '.venv/Scripts/python.exe') -c "import secrets; print(secrets.token_urlsafe(48))"
         if ($LASTEXITCODE -ne 0 -or $key.Length -lt 32) { throw 'Could not generate the local operator key.' }
         $template = Get-Content -LiteralPath (Join-Path $root '.env.example') -Raw
-        $template = $template -replace '(?m)^OMNIFEX_ADMIN_KEY=.*$', "OMNIFEX_ADMIN_KEY=$key" -replace '(?m)^SAAS_MODE=false$', 'SAAS_MODE=true'
+        $template = $template -replace '(?m)^OMNIFEX_ADMIN_KEY=[^\r\n]*', "OMNIFEX_ADMIN_KEY=$key" -replace '(?m)^SAAS_MODE=false(?=\r?$)', 'SAAS_MODE=true'
         [System.IO.File]::WriteAllText($envFile, $template, [System.Text.UTF8Encoding]::new($false))
         Write-Host 'Created a local .env with a random operator key and customer account mode. Do not commit it.'
     }

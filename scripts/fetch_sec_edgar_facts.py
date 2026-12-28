@@ -20,6 +20,7 @@ import json
 import sys
 import urllib.error
 import urllib.request
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -73,6 +74,41 @@ def fetch_company_facts(cik: str, user_agent: str) -> tuple[bytes, dict]:
     return raw, json.loads(raw.decode("utf-8"))
 
 
+def write_atomically(path: Path, raw: bytes) -> None:
+    """Replace a file only once the new content is fully written."""
+    partial = path.with_name(path.name + ".partial")
+    try:
+        partial.write_bytes(raw)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def _span_days(entry: dict) -> int | None:
+    """Days a figure covers, or None for a balance at one date."""
+    try:
+        start = date.fromisoformat(str(entry.get("start", "")))
+        return (date.fromisoformat(str(entry.get("end", ""))) - start).days
+    except ValueError:
+        return None
+
+
+def _is_full_year(entry: dict) -> bool:
+    return 300 <= (_span_days(entry) or 0) <= 400
+
+
+def _year_end_dates(facts_root: dict) -> set[str]:
+    """Dates on which a full reported year ended."""
+    return {
+        str(entry.get("end"))
+        for candidates in METRIC_CONCEPTS.values()
+        for taxonomy, tag in candidates
+        for entries in facts_root.get(taxonomy, {}).get(tag, {}).get("units", {}).values()
+        for entry in entries
+        if entry.get("form") in ANNUAL_FORMS and _is_full_year(entry)
+    }
+
+
 def extract_annual_facts(
     payload: dict,
     company: str,
@@ -85,6 +121,7 @@ def extract_annual_facts(
     facts_root = payload.get("facts", {})
     chosen: dict[tuple[str, str], dict] = {}
     unit_used = preferred_unit
+    year_ends = _year_end_dates(facts_root)
 
     for metric, candidates in METRIC_CONCEPTS.items():
         # Companies switch tags over time (for example Revenues to
@@ -122,16 +159,11 @@ def extract_annual_facts(
                 if end_year < min_year:
                     continue
                 # Filter out quarterly/comparative fragments if frame/start spans < 300 days
-                start = str(entry.get("start", ""))
-                if start and len(start) == 10 and len(end) == 10:
-                    try:
-                        from datetime import date
-
-                        span_days = (date.fromisoformat(end) - date.fromisoformat(start)).days
-                        if span_days < 300:
-                            continue
-                    except ValueError:
-                        pass
+                if _span_days(entry) is not None and not _is_full_year(entry):
+                    continue
+                # A filing also reports balances at other dates; keep only the year-end one.
+                if _span_days(entry) is None and year_ends and end not in year_ends:
+                    continue
 
                 fy_label = f"FY{end_year}"
                 if fy_label in covered:
@@ -139,7 +171,7 @@ def extract_annual_facts(
                 key = (metric, fy_label)
                 prev = chosen.get(key)
                 # Keep most recently filed value for a given (metric, FY)
-                if prev is None or filed > prev["filed"]:
+                if prev is None or (filed, end) > (prev["filed"], prev["end_date"]):
                     unit_used = unit_key
                     chosen[key] = {
                         "company": company,
@@ -233,7 +265,7 @@ def ingest_into_store(
                 notes=f"sec_edgar_xbrl:{r['form']}:{r['accn']}",
             )
         )
-    store.ingest_atomic(doc, chunks, facts)
+    store.ingest_atomic(doc, chunks, facts, replace=True)
     return len(chunks), len(facts)
 
 
@@ -267,7 +299,7 @@ def main() -> None:
             continue
         sha = hashlib.sha256(raw).hexdigest()
         raw_path = out_dir / f"CIK{t['cik'].zfill(10)}.json"
-        raw_path.write_bytes(raw)
+        write_atomically(raw_path, raw)
         records, unit_used = extract_annual_facts(
             payload, t["company"], t["ticker"], t["cik"], min_year=args.min_year, preferred_unit=args.unit
         )

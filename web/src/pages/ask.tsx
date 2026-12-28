@@ -3,7 +3,7 @@ import { pointOf } from "../lib/engine.ts";
 import { AnswerView } from "../components/answer.tsx";
 import { Tick } from "../components/source.tsx";
 import { AskForm } from "../components/ui.tsx";
-import type { Answer } from "../../shared/types.ts";
+import type { Answer, CorpusIndex } from "../../shared/types.ts";
 import { ask, suggest, warm } from "../lib/ask.ts";
 import { corpus, useAsync } from "../lib/data.ts";
 import { fmt, fmtCount, fmtDate } from "../lib/format.ts";
@@ -11,12 +11,17 @@ import { Link, navigate, navigated, useLocation, usePage } from "../lib/router.t
 
 const Sections = lazy(() => import("./home-sections.tsx"));
 
-const EXAMPLES = [
-  "What was Apple's revenue in FY2025?",
-  "Compare net margin of Apple, Microsoft and Alphabet",
-  "How much did Nvidia's revenue grow in FY2025?",
-  "Which semiconductor companies have the highest net margin?",
-];
+/** Years come from the data, so the examples never fall behind the filings. */
+function examples(index: CorpusIndex | undefined) {
+  const latest = (ticker: string) => index?.companies.find((c) => c.ticker === ticker)?.latestYear;
+  const during = (ticker: string) => (latest(ticker) ? ` in ${latest(ticker)}` : "");
+  return [
+    `What was Apple's revenue${during("AAPL")}?`,
+    "Compare net margin of Apple, Microsoft and Alphabet",
+    `How much did Nvidia's revenue grow${during("NVDA")}?`,
+    "Which semiconductor companies have the highest net margin?",
+  ];
+}
 
 /** The product as the picture: one real figure and the filing it ticks back to. */
 function Proof() {
@@ -76,8 +81,15 @@ function Result({ q, attempt }: { q: string; attempt: number }) {
   }, [key]);
 
   const current = state.key === key ? state : {};
+  const ready = current.answer !== undefined;
+  // Choosing another question removes its own link, so focus moves to the new answer.
+  useEffect(() => {
+    if (ready && navigated && document.activeElement === document.body) document.getElementById("answer-headline")?.focus({ preventScroll: true });
+  }, [key, ready]);
   return (
-    <div aria-live="polite">
+    <div>
+      <p role="status" className="sr-only">{current.answer ? (current.answer.status === "declined" ? "Declined. The reason follows." : "Answer ready.") : ""}</p>
+      {!current.answer && <h1 className="sr-only">{q}</h1>}
       {current.error !== undefined && (
         <div role="alert" className="notice">
           <p className="neg">The question could not be answered. {current.error}</p>
@@ -120,7 +132,6 @@ export default function AskPage() {
       <div className="asked">
         <div className="band on-band ask-band">
           <div className="wrap narrow">
-            <h1 tabIndex={-1} className="sr-only">Every figure, ticked back to its filing</h1>
             {form}
           </div>
         </div>
@@ -143,10 +154,10 @@ export default function AskPage() {
               </p>
               {form}
             </div>
-            <Proof />
             <ul className="hero-examples" aria-label="Questions to try">
-              {EXAMPLES.map((text) => <li key={text}><Link to={`/?q=${encodeURIComponent(text)}`}>{text}</Link></li>)}
+              {examples(index.data).map((text) => <li key={text}><Link to={`/?q=${encodeURIComponent(text)}`}>{text}</Link></li>)}
             </ul>
+            <Proof />
           </div>
         </div>
       </section>
