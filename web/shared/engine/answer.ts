@@ -826,6 +826,7 @@ async function rankAnswer(sheet: Sheet, plan: Plan, corpus: Corpus, index: Corpu
   // year can lie outside the snapshot, and a share count can predate a split.
   const fromSnapshot = !growth && !plan.years.length && !isPerShare(measure);
   const snapshot = fromSnapshot ? await corpus.snapshot() : undefined;
+  if (!snapshot) await corpus.preload?.(members.map((c) => c.ticker));
   const sources = (await Promise.all(members.map(async ({ ticker }) => {
     if (snapshot) return snapshotSource(ticker, snapshot, measure);
     const company = await corpus.company(ticker);

@@ -59,6 +59,9 @@ function prerender(): Plugin {
           text: `The filing data for ${c.name} (JSON)`,
         }));
       }
+      // The Worker may read only 50 files per request, so rankings over every company read this one.
+      const files = index.companies.map((c) => readFileSync(new URL(`./public/data/companies/${c.ticker}.json`, import.meta.url), "utf8"));
+      emit("data/all-companies.json", `[${files.join(",")}]`);
       const home: Meta = {
         title: HOME_TITLE,
         description: "Ask about revenue, margins, growth and restatements for large companies. Figures come from SEC filings and each one opens to its source.",

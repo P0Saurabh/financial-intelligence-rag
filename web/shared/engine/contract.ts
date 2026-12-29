@@ -19,6 +19,8 @@ export interface Corpus {
   index(): Promise<CorpusIndex>;
   company(ticker: string): Promise<CompanyFile | null>;
   snapshot(): Promise<Snapshot>;
+  /** Fetches many companies in one read, where the host limits reads. Optional: company() works without it. */
+  preload?(tickers: string[]): Promise<void>;
 }
 
 export interface Point {
