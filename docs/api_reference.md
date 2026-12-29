@@ -145,7 +145,7 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/research/query" `
 
 # Public edition API (`web/`)
 
-Served by the Cloudflare Worker at <https://omnifex.saurabhp0402.workers.dev>. No key is needed. Source: `web/worker/index.ts` and `web/worker/mcp.ts`. Types: `web/shared/types.ts`.
+Served by the Cloudflare Worker at <https://finance.omnifex.in>. No key is needed. Source: `web/worker/index.ts` and `web/worker/mcp.ts`. Types: `web/shared/types.ts`.
 
 Every error is JSON: `{"error": "message"}`.
 

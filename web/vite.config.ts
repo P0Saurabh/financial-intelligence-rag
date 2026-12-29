@@ -21,7 +21,7 @@ function prerender(): Plugin {
       if (html?.type !== "asset") this.error("index.html was not in the client bundle.");
       const template = String(html.source);
       // Social images need an absolute address. Set VITE_SITE_URL when deploying elsewhere, or leave it empty for no image tag.
-      const site = (process.env.VITE_SITE_URL ?? "https://omnifex.saurabhp0402.workers.dev").replace(/\/+$/, "");
+      const site = (process.env.VITE_SITE_URL ?? "https://finance.omnifex.in").replace(/\/+$/, "");
 
       const page = (meta: Meta, title: string, link: { href: string; text: string }) => {
         const values: [RegExp, string][] = [
