@@ -21,7 +21,7 @@ function prerender(): Plugin {
       if (html?.type !== "asset") this.error("index.html was not in the client bundle.");
       const template = String(html.source);
       // Social images need an absolute address. Set VITE_SITE_URL when deploying elsewhere, or leave it empty for no image tag.
-      const site = (process.env.VITE_SITE_URL ?? "https://omnifex.saurabhp0402.workers.dev").replace(/\/+$/, "");
+      const site = (process.env.VITE_SITE_URL ?? "https://finance.omnifex.in").replace(/\/+$/, "");
 
       const page = (meta: Meta, title: string, link: { href: string; text: string }) => {
         const values: [RegExp, string][] = [
@@ -59,6 +59,9 @@ function prerender(): Plugin {
           text: `The filing data for ${c.name} (JSON)`,
         }));
       }
+      // The Worker may read only 50 files per request, so rankings over every company read this one.
+      const files = index.companies.map((c) => readFileSync(new URL(`./public/data/companies/${c.ticker}.json`, import.meta.url), "utf8"));
+      emit("data/all-companies.json", `[${files.join(",")}]`);
       const home: Meta = {
         title: HOME_TITLE,
         description: "Ask about revenue, margins, growth and restatements for large companies. Figures come from SEC filings and each one opens to its source.",
@@ -68,6 +71,23 @@ function prerender(): Plugin {
   };
 }
 
+/** The dev server has only index.html, so the routes the build writes as files are served from it. */
+function devRoutes(): Plugin {
+  return {
+    name: "omnifex-dev-routes",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const path = (req.url ?? "").split("?")[0]!;
+        if (/^\/(companies|compare|screen|method|company\/[A-Za-z0-9.-]+)\/?$/.test(path))
+          // The Cloudflare plugin reads originalUrl in preference to url.
+          req.url = req.originalUrl = "/";
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), prerender(), ...(mode === "test" ? [] : [cloudflare({ remoteBindings: process.env.REMOTE_AI === "1" })])],
+  plugins: [devRoutes(), react(), prerender(), ...(mode === "test" ? [] : [cloudflare({ remoteBindings: process.env.REMOTE_AI === "1" })])],
 }));

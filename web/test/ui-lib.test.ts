@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CompanyFile } from "../shared/types.ts";
-import { breakBetween } from "../src/lib/comparable.ts";
+import { breakBetween } from "../shared/engine/breaks.ts";
 import { toCsv } from "../src/lib/format.ts";
 
 describe("toCsv", () => {

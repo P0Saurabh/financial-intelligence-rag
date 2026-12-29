@@ -35,6 +35,14 @@ def detect_printed_page(text: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _find_tables(page):
+    # Newer PyMuPDF versions run a slow layout model on every page unless told not to.
+    try:
+        return page.find_tables(use_layout=False)
+    except TypeError:
+        return page.find_tables()
+
+
 def parse_pdf_file(pdf_path: Path) -> tuple[list[ParsedPage], str]:
     """Parse a PDF using PyMuPDF (`pymupdf`).
 
@@ -71,7 +79,7 @@ def parse_pdf_file(pdf_path: Path) -> tuple[list[ParsedPage], str]:
                             [(str(cell) if cell is not None else "") for cell in row]
                             for row in table.extract()
                         ]
-                        for table in page.find_tables().tables[:20]
+                        for table in _find_tables(page).tables[:20]
                     ]
                 except (ValueError, RuntimeError, AttributeError):
                     tables = []

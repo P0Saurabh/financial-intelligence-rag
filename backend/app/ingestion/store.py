@@ -124,9 +124,13 @@ class MetadataStore:
         with self._connect() as conn:
             return int(conn.execute("SELECT revision FROM corpus_version WHERE id=1").fetchone()[0])
 
-    def ingest_atomic(self, doc, chunks, facts):
+    def ingest_atomic(self, doc, chunks, facts, replace=False):
+        """Store a document in one transaction. `replace` first drops its old chunks and facts."""
         with self._connect() as conn:
             self.upsert_document(doc, connection=conn)
+            if replace:
+                conn.execute("DELETE FROM chunks WHERE document_id = ?", (doc.document_id,))
+                conn.execute("DELETE FROM financial_facts WHERE document_id = ?", (doc.document_id,))
             self.add_chunks(chunks, connection=conn)
             self.add_facts(facts, connection=conn)
         return doc
@@ -149,6 +153,8 @@ class MetadataStore:
                     parser_version, page_count, low_quality_pages, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(document_id) DO UPDATE SET
+                    fiscal_year=excluded.fiscal_year,
+                    sha256_checksum=excluded.sha256_checksum,
                     parser_version=excluded.parser_version,
                     page_count=excluded.page_count,
                     low_quality_pages=excluded.low_quality_pages

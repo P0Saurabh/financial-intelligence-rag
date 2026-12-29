@@ -144,7 +144,7 @@ describe("data rules", () => {
   it("warns that net profit includes discontinued operations", async () => {
     for (const measure of ["net_profit", "net_margin"] as const) {
       const answer = await executePlan({ op: "value", measure, tickers: ["ALFA"], years: ["FY2023"] }, withGaps, "");
-      expect(answer.warnings.join(" ")).toContain("Alpha FY2023 net profit includes $40 from discontinued operations, which revenue leaves out.");
+      expect(answer.warnings.join(" ")).toContain(`Alpha FY2023 net profit includes $40 from discontinued operations${measure === "net_margin" ? ", which revenue leaves out" : ""}.`);
     }
     const revenue = await executePlan({ op: "value", measure: "revenue", tickers: ["ALFA"], years: ["FY2023"] }, withGaps, "");
     expect(revenue.warnings.join(" ")).not.toContain("discontinued");

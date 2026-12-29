@@ -60,8 +60,7 @@ _METRIC_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 def _parse_number(raw: str) -> Decimal | None:
     cleaned = raw.strip().replace("$", "").replace(",", "").replace(" ", "")
     negative = cleaned.startswith("(") and cleaned.endswith(")")
-    if negative:
-        cleaned = cleaned[1:-1]
+    cleaned = cleaned.strip("()")
     if not cleaned:
         return None
     try:
@@ -71,6 +70,17 @@ def _parse_number(raw: str) -> Decimal | None:
     return -value if negative else value
 
 
+def _is_amount(match: re.Match[str]) -> bool:
+    """Reject years, note references, percentages, margins and per-share figures."""
+    label = match.group(0)[: match.start(1) - match.start(0)]
+    after = match.string[match.end(1) :]
+    return not (
+        re.search(r"\b(?:in|for|FY|year|note)\s*$", label, re.IGNORECASE)
+        or re.search(r"\b(?:margins?|growth|per)\b", label, re.IGNORECASE)
+        or re.match(r"\s*(?:%|per\s?cent)", after, re.IGNORECASE)
+    )
+
+
 def extract_facts_from_chunks(chunks: list[ChunkEvidence]) -> list[FinancialFact]:
     """Extract conservative labeled `FinancialFact` records from chunks."""
     facts: list[FinancialFact] = []
@@ -78,11 +88,8 @@ def extract_facts_from_chunks(chunks: list[ChunkEvidence]) -> list[FinancialFact
 
     for chunk in chunks:
         for metric, pattern in _METRIC_PATTERNS:
-            match = pattern.search(chunk.text)
+            match = next((m for m in pattern.finditer(chunk.text) if _is_amount(m)), None)
             if not match:
-                continue
-            # A fiscal year or note reference is not an amount; accept only explicitly labeled amounts.
-            if re.search(r"\b(?:in|for|FY|year|note)\s*$", match.group(0)[:match.start(1)-match.start(0)], re.IGNORECASE):
                 continue
             val = _parse_number(match.group(1))
             if val is None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -71,12 +71,19 @@ class Settings(BaseSettings):
     saas_data_dir: Path = Path("./data/tenants")
     saas_seed_db: Path | None = None
     public_readonly_demo: bool = False
+    # Built web pages to serve beside the API, so a small deployment needs one service.
+    static_dir: Path | None = None
     enable_dense: bool = False
     enable_langgraph: bool = False
     enable_cross_encoder: bool = False
     omnifex_admin_key: str = ""
     omnifex_api_key: str = ""  # Empty = open local dev; set in env for protected deploy
     rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
+
+    @field_validator("saas_seed_db", "static_dir", mode="before")
+    @classmethod
+    def _empty_path_means_none(cls, value):
+        return None if value == "" else value
 
     @property
     def allowed_domains_set(self) -> set[str]:
@@ -93,9 +100,9 @@ class Settings(BaseSettings):
     @property
     def sqlite_path(self) -> Path:
         prefix = "sqlite:///"
-        if self.database_url.startswith(prefix):
-            return Path(self.database_url[len(prefix) :])
-        return Path("./data/processed/metadata.db")
+        if not self.database_url.startswith(prefix):
+            raise ValueError("DATABASE_URL must start with sqlite:///. Other databases are not supported.")
+        return Path(self.database_url[len(prefix) :])
 
 
 @lru_cache(maxsize=1)

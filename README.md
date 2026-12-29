@@ -4,7 +4,7 @@ Local-first financial filing research with deterministic Decimal calculations, p
 
 ![Omnifex public edition: a question box beside Apple's revenue and the 10-K it came from](web/public/og.png)
 
-**Live site: [omnifex.saurabhp0402.workers.dev](https://omnifex.saurabhp0402.workers.dev)**
+**Live site: [finance.omnifex.in](https://finance.omnifex.in)**
 
 ## Two editions
 
@@ -25,7 +25,7 @@ The rest of this file describes the private edition.
 
 - 145 document records across 77 unique companies, 15,638 indexed chunks, 1,224 structured facts in the local research database (not bundled in Git).
 - 64 TCS official-datasheet facts, 6 reviewed Wipro IFRS facts, 1,071 SEC EDGAR `10-K`/`20-F` XBRL facts (58 major companies including `INFY`, `WIT`, `AAPL`, `MSFT`, `NVDA`, `GOOGL`, `AMZN`, `META`, `JPM`, etc.), and 83 regex-extracted candidates requiring source review.
-- 31 automated tests passed; Next.js production build passed. (25 December 2026: 33 private-edition tests, 89 public-data tests and more than 1,100 public-site tests pass. The Next.js build was not re-run.)
+- 31 automated tests passed; Next.js production build passed. (28 December 2026: 234 backend and data tests and more than 1,200 public-site tests pass, and both production builds pass.)
 - TCS FY2026 revenue: 2,670,210 INR million; FY2025–FY2026 revenue growth 4.58%; FY2026 net margin 19.87%. These are reproduced from locally indexed official datasheet records, not current market data.
 - Missing years, unsupported queries and incomplete comparisons abstain rather than invent numbers.
 
@@ -89,7 +89,7 @@ Latest run: 150 FinanceBench questions, **extracted evidence-page corpus only**,
 | V3 | 0.8656 | 0.6630 | 0.7075 | 12.86 ms |
 | V4 | 0.8656 | 0.6630 | 0.7075 | 12.08 ms |
 
-This diagnostic uses corpus-aware company/year filters and an isolated extracted-page corpus. It is not directly comparable to the older recorded benchmark, is not a full-PDF retrieval test, and does not measure final answer accuracy. The strict structured-fact policy intentionally abstains when FinanceBench evidence has not been reviewed. Benchmark records are available in `evaluation/results/`.
+These numbers were recorded before the search changes of 29 December 2026 (word families, filler words, section titles) and have not been measured again. This diagnostic uses corpus-aware company/year filters and an isolated extracted-page corpus. It is not directly comparable to the older recorded benchmark, is not a full-PDF retrieval test, and does not measure final answer accuracy. The strict structured-fact policy intentionally abstains when FinanceBench evidence has not been reviewed. Benchmark records are available in `evaluation/results/`.
 
 ## Deployment and documentation
 

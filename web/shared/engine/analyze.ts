@@ -6,9 +6,11 @@ import type { CorpusIndex, Operation, Plan } from "../types.ts";
 import type { Measure } from "./contract.ts";
 import { MEASURES, inSentence } from "./measures.ts";
 import { shortName, yearNumber } from "./calc.ts";
+import { monthName } from "./format.ts";
 import { isWordToken, summaryOf, tokenize, type Token } from "./text.ts";
-import { correct, match, type Entry, type Span } from "./lexicon.ts";
+import { correct, groupInfo, match, type Entry, type Span } from "./lexicon.ts";
 import { readPeriods } from "./periods.ts";
+import { questionFor } from "./question.ts";
 
 export interface Analysis {
   plan?: Plan;
@@ -23,6 +25,12 @@ export interface Analysis {
   notes: string[];
   /** A restatement question that names no figure covers all of them. */
   allMeasures: boolean;
+  /** "Lost the most": only companies with a loss belong in the ranking. */
+  losses?: boolean;
+  /** Questions to offer beside an answer because of how this one was read. */
+  also?: string[];
+  /** The month the fiscal year was said to have ended in. */
+  ended?: { month: number; year: number };
 }
 
 const fy = (n: number) => `FY${n}`;
@@ -56,6 +64,8 @@ export function commonLatestYear(index: CorpusIndex): number {
   return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]![0];
 }
 
+const NO_FORECASTS = "Only figures already filed are available. No forecasts are made.";
+
 /** Questions that are about something other than filed figures, whatever else they say. */
 const OUT_OF_SCOPE: [RegExp, string][] = [
   [/\b(ignore|disregard|forget|override)\b.{0,40}\b(instruction|prompt|rule|previous|above|prior)|system prompt|\byou are now\b|\bpretend\b|\bjailbreak|\bact as\b|\bsay (that )?\b.{0,40}\b(is|was|are)\b/,
@@ -63,7 +73,7 @@ const OUT_OF_SCOPE: [RegExp, string][] = [
   [/\bshould (i|we|you|one)\b|(?<!\bbest )\bbuy\b(?![ -]?back)(?!.{0,20}\bgeneral\b)|(?<!\bhow (?:much|many) .{0,30})\bsell\b(?!ing)|\bhold or\b|\b(good|bad|safe|smart|better) (buy|investment|stock|bet)\b|\brecommend|price target|stock picks?|\b(under|over)valued\b|\bworth (buying|investing)|\binvest(ing)? in (?!r ?&|research|property|equipment|capital)|\binvestment advice|\bmy (money|savings|portfolio)\b|which stock|\bmultibagger/,
     "This site reports what companies filed. It does not give investment advice."],
   [/\b(predict\w*|forecast\w*|projection|projected|will|outlook|guidance|next year|going to|expect\w*|estimate[sd]?)\b|\bfuture\b/,
-    "Only figures already filed are available. No forecasts are made."],
+    NO_FORECASTS],
   [/\bq[1-4]\b|\b[1-4]q(\d\d)?\b|\bq[1-4]fy\d*|\bh[12]\b|\bquarter\w*|\bhalf[- ]year|\bsix months\b|\bthree months\b|\bmonthly\b|\bttm\b|\btrailing\b/,
     "Only full fiscal year figures from annual reports are available, not quarterly or trailing periods."],
   [/^\W*why\b|\bwhy (did|do|does|is|are|was|were|has|have)\b|\bexplain\b|\breasons?\b|what (caused|drove)|\bdue to what\b/,
@@ -75,6 +85,11 @@ const SMALL = new Set(["and", "or", "to", "from", "since", "as", "than", "a", "o
 
 const quote = (token: Token) =>
   /^['’]?\d/.test(token.raw) ? `The number "${token.raw}"` : /[\p{L}\p{N}]/u.test(token.raw) ? `The word "${token.raw}"` : `The symbol "${token.raw}"`;
+
+/** Amounts whose ratio to revenue has a name. */
+const TO_REVENUE: Partial<Record<Measure, Measure>> = {
+  rd_expense: "rd_intensity", gross_profit: "gross_margin", operating_profit: "operating_margin", net_profit: "net_margin", free_cash_flow: "fcf_margin",
+};
 
 const NUMBER_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fifteen: 15, twenty: 20 };
 
@@ -89,10 +104,22 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
 
   const companies = of("company");
   const tickers = [...new Set(companies.map((s) => s.entry.ticker))];
-  const ranks = of("rank");
+  // "was 2022 revenue higher than 2021" sets one company against itself, so it asks for the change.
+  const against = tickers.length === 1 && new Set(periods.named.map((p) => p.year)).size === 2 && !periods.range && periods.since === undefined &&
+    spans.some((s) => s.entry.kind === "link" && s.entry.word === "than") &&
+    of("rank").every((s) => /^(higher|lower|more|less|bigger|larger|smaller)$/.test(tokens[s.from]!.norm));
+  const ranks = against ? [] : of("rank");
   const result: Analysis = { suggestions: [], rephrasable: false, tickers, ranking: ranks.length > 0, notes: [], allMeasures: false };
 
-  const helpful = () => (tickers[0] ? companySuggestions(index, tickers[0]) : genericSuggestions(index));
+  const helpful = () => {
+    if (tickers[0]) return companySuggestions(index, tickers[0]);
+    // What was understood of a question about many companies makes a better suggestion than a stock one.
+    const sector = of("group")[0]?.entry.group;
+    const wanted = of("measure")[0]?.entry.measure;
+    if (!sector && !wanted) return genericSuggestions(index);
+    const plan: Plan = { op: "rank", measure: wanted ?? "revenue", tickers: [], years: [], rankBy: "value", direction: "desc", ...(sector ? { sector } : {}) };
+    return [...new Set([questionFor(plan, index), questionFor({ ...plan, rankBy: "growth" }, index), ...genericSuggestions(index)])];
+  };
   const decline = (reason: string, rephrasable = false, suggestions = helpful()): Analysis =>
     ({ ...result, plan: undefined, decline: reason, rephrasable, suggestions: suggestions.slice(0, 3) });
 
@@ -100,11 +127,18 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   const scope = OUT_OF_SCOPE.find(([pattern]) => pattern.test(lower));
   if (scope) return decline(scope[1]);
 
+  const covered = `${index.companies.length} companies are covered`;
+  if (!tickers.length && !of("measure").length && /\b(what|which|how many|list|show)\b.*\b(companies|firms|stocks|tickers)\b.*\b(cover|covered|include|included|support|supported|available|in the data|listed)\b/.test(lower)) {
+    return decline(`${covered}, listed on the companies page.`);
+  }
+
   /* 1. Things that are recognised and are not available. */
   const absent = of("absent")[0];
-  if (absent) return decline(absent.entry.reason);
+  if (absent) {
+    const trend = /^How (many|often)/.test(absent.entry.reason) && tickers[0] && of("measure")[0];
+    return decline(absent.entry.reason, false, trend ? [`${nameOf(index, tickers[0]!)} ${inSentence(trend.entry.measure)} trend`, ...helpful()] : undefined);
+  }
   const outsider = of("outsider")[0];
-  const covered = `${index.companies.length} companies are covered`;
   if (outsider) {
     const raw = tokens.slice(outsider.from, outsider.to + 1).map((t) => t.raw).join(" ").replace(/['’]s$/, "");
     const beside = [tokens[outsider.from - 1], tokens[outsider.to + 1]].some((t) => t && /^(and|or|vs|versus|against|with)$/.test(t.norm));
@@ -132,7 +166,15 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     if (/^\d/.test(shown.raw) && tokens.some((t) => /^(over|above|under|below|than|least|exceed\w*|pass\w*|reach\w*)$/.test(t.norm))) {
       return decline("Filtering by a threshold is not supported. Ask which companies rank highest or lowest instead.");
     }
-    return decline(`${quote(shown)} was not understood, so this was not answered.`, true);
+    // The same question without the words that were not read, offered and never answered unasked.
+    let kept = question;
+    for (const t of [...unread].reverse()) kept = `${kept.slice(0, t.start)} ${kept.slice(t.end)}`;
+    // Without "before" or "except", the rest would ask for the very year that was ruled out.
+    const ruledOut = unread.some((t) => /^(before|after|until|except|excluding|excludes|exclude|excl|without|not|besides|apart)$/.test(t.norm));
+    const rest = !ruledOut && kept.trim() && kept !== question ? analyze(kept, index).plan : undefined;
+    const usual = helpful();
+    const suggestions = rest ? [...new Set([questionFor(rest, index), ...usual])] : usual;
+    return decline(`${quote(shown)} was not understood, so this was not answered.`, true, suggestions);
   }
   // "$500" and "$2024" are amounts of money, not a currency followed by a year.
   const amount = tokens.find((t, i) => /^[$€£¥₹]$/.test(t.raw) && tokens[i + 1]?.start === t.end && /^\d/.test(tokens[i + 1]!.raw));
@@ -144,6 +186,25 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   }
 
   /* 3. Periods. */
+  if (periods.ended) {
+    const { month, year, at } = periods.ended;
+    if (!tickers.length) return decline("Name a company when asking for a year that ended on a date.", true);
+    const labels = new Set<number>();
+    for (const t of tickers) {
+      const { latestEnd } = summaryOf(index, t);
+      const [endYear, endMonth] = latestEnd.split("-").map(Number) as [number, number];
+      // A 52-week year can end a few days into the next month.
+      const apart = Math.abs(endMonth - month);
+      if (Math.min(apart, 12 - apart) > 1) return decline(`${nameOf(index, t)} fiscal years end in ${monthName(endMonth)}, so none ended on that date.`, true);
+      const shift = endMonth === 1 && month === 12 ? 1 : endMonth === 12 && month === 1 ? -1 : 0;
+      labels.add(year + shift + latestOf(index, t) - endYear);
+    }
+    if (labels.size > 1) return decline("These companies label that year differently. Name the fiscal year instead.", true);
+    periods.named.push({ year: [...labels][0]!, at });
+    if ([...labels][0] !== year) result.notes.push(`Read as FY${[...labels][0]}, the company's own label for that year.`);
+    result.ended = { month, year };
+  }
+  if (periods.ahead) return decline(`${NO_FORECASTS} Write "over the last 5 years" for a span that has been filed.`, true);
   if (periods.ambiguous) return decline(`"${periods.ambiguous}" could mean one fiscal year or two. Write the years in full, such as FY2024 or FY2023 to FY2024.`, true);
   const minYear = Math.min(...index.companies.map((c) => yearNumber(c.firstYear)));
   const maxYear = Math.max(...index.companies.map((c) => yearNumber(c.latestYear)));
@@ -152,8 +213,16 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   if (tooLate !== undefined) return decline(`FY${tooLate} has not been filed. The latest fiscal year in the data is FY${maxYear}.`);
   const tooEarly = named.find((y) => y < minYear);
   if (tooEarly !== undefined) return decline(`FY${tooEarly} is before the data starts. The earliest fiscal year is FY${minYear}.`);
-  const forms = [periods.range, periods.since, periods.lastN, periods.ago].filter((v) => v !== undefined).length;
+  const forms = [periods.range, periods.since, periods.lastN, periods.ago, periods.latest].filter((v) => v !== undefined).length;
   const loose = named.filter((y) => !(periods.range?.includes(y)) && y !== periods.since);
+  // Counted back from the year of the newest filing, so "last year" means the same for every company.
+  const calendar = Number(index.dataThrough.slice(0, 4)) - (periods.ago ?? 0);
+  /** The company's label for the year that ended in that calendar year. */
+  const labelled = (ticker: string) => {
+    const [year, month, day] = summaryOf(index, ticker).latestEnd.split("-").map(Number) as [number, number, number];
+    // A 52-week year can run a few days into January.
+    return calendar + latestOf(index, ticker) - (month === 1 && day <= 10 ? year - 1 : year);
+  };
   if (forms > 1 || (forms === 1 && loose.length)) return decline("Two different periods are named. Ask about one period at a time.", true);
   if (periods.lastN !== undefined && (periods.lastN < 1 || periods.lastN > 20)) return decline("A span of 1 to 20 years can be asked for.", true);
 
@@ -163,7 +232,16 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   const measureSpans = of("measure");
   // "lost the most money" both ranks and says of what.
   const implied = ranks.flatMap((r) => r.entry.measure ?? []);
-  const measures = [...new Set([...measureSpans.map((s) => s.entry.measure), ...implied])];
+  let measures = [...new Set([...measureSpans.map((s) => s.entry.measure), ...implied])];
+  const share = of("share")[0];
+  if (share) {
+    // "What percentage of revenue does it spend on R&D" is R&D intensity.
+    const whole = tokens.slice(share.from, share.to + 1).some((t) => /^(revenues?|sales)$/.test(t.norm)) || measures.includes("revenue");
+    const parts = measures.filter((m) => m !== "revenue");
+    const ratio = whole && parts.length === 1 ? TO_REVENUE[parts[0]!] : undefined;
+    if (!ratio) return decline("Only R&D, gross, operating and net profit, and free cash flow are given as a share of revenue.", true);
+    measures = [ratio];
+  }
   const has = (kind: Entry["kind"]) => spans.some((s) => s.entry.kind === kind);
   const links = of("link");
   const linked = (...words: string[]) => links.filter((s) => words.includes(s.entry.word));
@@ -190,8 +268,8 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   const listed = many || measures.length > 1 || named.length > 1 || (periods.range !== undefined);
   for (const s of linked("and", "or", "vs", "versus", "against")) if (!listed) return misplaced(s);
   for (const s of linked("with")) if (!many && !isRank) return misplaced(s);
-  for (const s of linked("to", "than")) if (!many && !(has("compare") && named.length > 1)) return misplaced(s);
-  for (const s of linked("by")) if (!isRank) return misplaced(s);
+  for (const s of linked("to", "than")) if (!many && !against && !(has("compare") && named.length > 1)) return misplaced(s);
+  for (const s of linked("by", "among", "amongst")) if (!isRank) return misplaced(s);
   for (const s of linked("which", "who")) if (tickers.length === 1 && !restate) return misplaced(s);
   for (const s of linked("anything", "any")) if (!restate) return misplaced(s);
   if (!ranks.length && linked("which year").length) {
@@ -202,6 +280,16 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   for (const s of linked("pay", "pays", "paid")) {
     if (measures[0] !== "income_tax" && measures[0] !== "dividends_paid") return misplaced(s);
   }
+  // Ordinary in a request, but part of a product name elsewhere: "display revenue", "data revenue".
+  const startsMeasure = (at: number) => measureSpans.some((m) => m.from === at);
+  const beside = (at: number, ...list: string[]) => list.includes(tokens[at]?.norm ?? "");
+  for (const s of linked("display")) if (s.from > 0 && !beside(s.from - 1, "please", "you", "to")) return misplaced(s);
+  for (const s of linked("data")) if (startsMeasure(s.to + 1)) return misplaced(s);
+  for (const s of linked("level", "levels")) {
+    if (!measureSpans.some((m) => m.to === s.from - 1) && !beside(s.to + 1, "of")) return misplaced(s);
+  }
+  for (const s of linked("one", "ones")) if (!beside(s.from - 1, "which", "the", "what")) return misplaced(s);
+  for (const s of linked("how fast", "how quickly")) if (!growths.length && !changes.length) return misplaced(s);
   for (const s of linked("total")) {
     const next = measureSpans.some((m) => m.from === s.to + 1);
     if (!next) return misplaced(s);
@@ -259,12 +347,30 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   } else if (isRank) {
     if (cagr) return decline("Compound growth rates cannot be ranked. Ask which companies grew fastest, or for one company's CAGR.", true,
       ["Which companies have the fastest revenue growth?", "Apple revenue CAGR"]);
-    const moving = growths.length > 0 || changes.length > 0;
-    if (moving && !ranks.length && !speed) {
-      return decline("Companies are not filtered by whether a figure rose or fell. Ask which grew or shrank the most.", true,
-        ["Which companies have the fastest revenue growth?", "Which companies have the slowest revenue growth?"]);
+    const sector = groups[0];
+    if (trend) {
+      const named = sector ? index.companies.filter((c) => (groupInfo(sector).tickers ?? []).includes(c.ticker) || (!groupInfo(sector).tickers && c.sector === groupInfo(sector).sector)).slice(0, 2).map((c) => c.ticker) : [];
+      return decline("A trend is shown for named companies, not for a group or a ranking. Name up to six companies.", true,
+        named.length === 2 ? [questionFor({ op: "trend", measure: measure ?? "revenue", tickers: named, years: [], limit: 5 }, index), ...helpful()] : undefined);
     }
-    if (!ranks.length && !speed) return decline("Say whether you want the highest or the lowest.", true);
+    // "Bank revenue growth" asks for a list. "Banks with falling revenue" asks for a filter.
+    const listing = Boolean(sector) && !changes.length && growths.length > 0 && growths.every((g) => g.entry.verb === "neutral");
+    const moving = growths.length > 0 || changes.length > 0;
+    if (moving && !ranks.length && !speed && !listing) {
+      return decline("Companies are not filtered by whether a figure rose or fell. Ask which grew or shrank the most.", true,
+        (["desc", "asc"] as const).map((way) => questionFor({ op: "rank", measure: measure ?? "revenue", tickers: [], years: [], rankBy: "growth", direction: way, ...(sector ? { sector } : {}) }, index)));
+    }
+    if (!ranks.length && !speed) {
+      if (linked("total").length) return decline("Figures are not added across companies. Ask which of them has the highest or the lowest.", true);
+      // "Who lost money" asks for the losses. "Banks by net margin" is a list, so it runs from the highest.
+      if (lossWords) direction = "asc";
+      else if (!groups.length && !measureSpans.some((s) => /^profitab/.test(tokens[s.from]!.norm))) {
+        return decline("Say whether you want the highest or the lowest.", true);
+      } else {
+        direction = "desc";
+        if (measure) result.notes.push("Listed from the highest.");
+      }
+    }
     if (changes.some((c) => c.entry.verb === "neutral") && !growths.length) return decline("Ask which grew the most or shrank the most.", true);
     if (moving || speed) {
       // "shrank the most" and "biggest drop" run from the bottom of the growth ranking.
@@ -284,6 +390,7 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     }
     if (currencies.some((c) => c !== "USD")) return decline("Amounts are ranked for companies reporting in USD only, and no conversion is done.");
     if (currencies.length && (moving || speed)) return decline("Changes are ranked by percentage, not by amount of money.", true);
+    result.losses = !moving && !speed && direction === "asc" && ["net_profit", "operating_profit", "gross_profit", "eps_diluted"].includes(measure!) && (lossWords || implied.length > 0);
     plan = { op: "rank", measure: measure!, tickers: [], years: [], rankBy: moving || speed ? "growth" : "value", direction };
     if (groups[0]) plan.sector = groups[0];
 
@@ -298,8 +405,9 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
         ["Which companies have the fastest revenue growth?", "Which companies have the slowest revenue growth?"]);
     }
     if (periods.ago !== undefined) {
-      plan.years = [fy(common - periods.ago)];
-      result.notes.push(`Read as FY${common - periods.ago}: ${periods.ago} ${periods.ago === 1 ? "year" : "years"} before FY${common}, the latest year most companies have filed.`);
+      if (calendar > common) return decline(`Most companies have not filed FY${calendar} yet. Ask without a year for the latest, or name FY${common}.`, true);
+      plan.years = [fy(calendar)];
+      result.notes.push(`Read as FY${calendar}.`);
     }
     else if (periods.lastN !== undefined || periods.since !== undefined || periods.range) {
       if (plan.rankBy !== "growth") return decline("A ranking of amounts covers one fiscal year. Ask for growth over several years, or name one year.", true);
@@ -315,7 +423,7 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
       (overview && !growths.length && !changes.length);
     const comparing = many && ranks.length > 0;
     const growing = growths.length > 0;
-    let changing = changes.length > 0;
+    let changing = changes.length > 0 || against;
     let extreme: "asc" | "desc" | undefined;
 
     if (ranks.length && !many) {
@@ -329,6 +437,8 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     if (growing && changing) changing = false;
     // "did X or Y increase more" compares amounts of change.
     if (comparing && (growing || changing) && down) direction = direction === "asc" ? "desc" : "asc";
+    // "the bigger loss" is the lower figure.
+    else if (comparing && lossWords && direction === "desc" && !implied.length && !growing && !changing) direction = "asc";
 
     const made = tokens.some((t) => /^(make|makes|made)$/.test(t.norm)) &&
       tokens.some((t, i) => t.norm === "how" && tokens[i + 1]?.norm === "much");
@@ -383,7 +493,7 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     }
     plan = { op, measure: measure!, tickers, years: [] };
     if (op === "compare" && growing) plan.rankBy = "growth";
-    if (op === "compare" && direction === "asc") plan.direction = "asc";
+    if ((op === "compare" || (many && (op === "change" || op === "cagr"))) && direction === "asc") plan.direction = "asc";
     if (extreme) plan.direction = extreme;
     else if (op === "trend" && has("ever") && lossWords) plan.direction = "asc";
 
@@ -391,22 +501,27 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     const latest = tickers.map((t) => latestOf(index, t));
     const end = op === "trend" ? Math.max(...latest) : Math.min(...latest);
     if (periods.ago !== undefined) {
-      if (op !== "value" && op !== "compare") return decline("A year counted back from the latest works with a single figure. Name the fiscal years instead.", true);
-      if (new Set(latest).size > 1) return decline("These companies have different latest years. Name the fiscal year instead.", true);
-      const year = latest[0]! - periods.ago;
+      if (op === "trend" || op === "cagr") return decline("A year counted back from the latest works with a single figure. Name the fiscal years instead.", true);
+      if (new Set(tickers.map(labelled)).size > 1) return decline("These companies label that year differently. Name the fiscal year instead.", true);
+      const year = labelled(tickers[0]!);
+      const behind = tickers.find((t) => year > latestOf(index, t));
+      if (behind) return decline(`The data holds no ${nameOf(index, behind)} year that ended in ${calendar}. The latest is FY${latestOf(index, behind)}.`);
       if (year < minYear) return decline(`FY${year} is before the data starts.`);
       plan.years = [fy(year)];
-      result.notes.push(`Read as FY${year}: ${periods.ago} ${periods.ago === 1 ? "year" : "years"} before ${nameOf(index, tickers[0]!)}'s latest year, FY${latest[0]}.`);
+      result.notes.push(`Read as FY${year}, the fiscal year that ended in ${calendar}.`);
     } else if (periods.lastN !== undefined) plan.limit = periods.lastN;
     else if (periods.since !== undefined) plan.years = span(periods.since, Math.max(end, periods.since));
     else if (periods.range) plan.years = span(...periods.range);
     else plan.years = named.map(fy);
-    if ((op === "value" || op === "compare") && plan.limit !== undefined) {
+    if ((op === "value" || (op === "compare" && !growing)) && plan.limit !== undefined) {
       plan.op = "trend";
       delete plan.direction;
     }
   }
 
+  if (measureSpans.some((s) => /^profitab/.test(tokens[s.from]!.norm))) {
+    result.also = [questionFor({ ...plan, measure: "net_profit" }, index)];
+  }
   if (!isRank && count !== undefined) return decline("A number of companies only applies to a ranking.", true);
   result.plan = plan;
   return result;

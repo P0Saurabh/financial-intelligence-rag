@@ -1,0 +1,10 @@
+# Free public demo on Render: New > Blueprint, then pick this repository.
+services:
+  - type: web
+    name: omnifex-rag-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./demo/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: "off"

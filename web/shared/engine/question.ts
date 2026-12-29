@@ -38,9 +38,9 @@ export function questionFor(plan: Plan, index: CorpusIndex): string {
     case "growth":
       return `${who} ${label} growth${period(plan)}`;
     case "cagr":
-      return `${who} ${label} CAGR${period(plan)}`;
+      return `${who} ${label} CAGR${period(plan)}${low ? ", lowest first" : ""}`;
     case "change":
-      return `${who} ${label} change${period(plan)}`;
+      return `${who} ${label} change${period(plan)}${low ? ", lowest first" : ""}`;
     case "compare":
       return `Compare ${who} ${label}${growth ? " growth" : ""}${period(plan)}${low ? ", lowest first" : ""}`;
     case "trend": {

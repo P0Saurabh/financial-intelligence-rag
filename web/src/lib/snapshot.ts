@@ -1,4 +1,4 @@
-import { MEASURES, growthOf, pointOf, type Measure } from "./engine.ts";
+import { MEASURES, growthOf, outdated, pointOf, type Measure } from "./engine.ts";
 import type { CompanyFile, CompanySummary, CorpusIndex, MetricKey, Snapshot } from "../../shared/types.ts";
 import { corpus, useAsync } from "./data.ts";
 
@@ -7,6 +7,8 @@ export interface LatestRow {
   year: string;
   /** The six snapshot years in the shape the engine's ratio calculator reads. */
   file: CompanyFile;
+  /** When that year ended, if it is old enough that a newer annual report has probably been filed. */
+  outdated?: string;
 }
 
 export function latestRows(index: CorpusIndex, snapshot: Snapshot): LatestRow[] {
@@ -23,7 +25,7 @@ export function latestRows(index: CorpusIndex, snapshot: Snapshot): LatestRow[] 
       ticker: company.ticker, name: company.name, cik: "0000000000", sector: company.sector,
       currency: company.currency, filings: [{ accn: "", form: "", filed: "" }], tags: [""], years: periods, facts,
     };
-    return { company, year: company.latestYear, file };
+    return { company, year: company.latestYear, file, outdated: outdated(index, company.ticker) };
   });
 }
 
@@ -41,6 +43,8 @@ export const useLatest = () =>
  * Revenue growth needs the filings, not the snapshot: it prefers one filing that reports both years,
  * so it matches the answers and the source panel.
  */
+export type GrowthByTicker = Record<string, { percent: string | null; note?: string }>;
+
 export const useRevenueGrowth = () =>
   useAsync(async () => {
     const index = await corpus.index();
@@ -51,7 +55,7 @@ export const useRevenueGrowth = () =>
         return [c.ticker, { percent: g?.percent ?? null, note: g?.note }] as const;
       }),
     );
-    return Object.fromEntries(entries);
+    return Object.fromEntries(entries) as GrowthByTicker;
   }, "revenue-growth");
 
 export const measureUnit = (m: Measure) => MEASURES[m].unit;

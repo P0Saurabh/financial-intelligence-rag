@@ -1,0 +1,110 @@
+[
+  {
+    "ticker": "AAPL",
+    "company": "Apple",
+    "fiscal_year": "FY2024",
+    "file": "AAPL_FY2024.pdf",
+    "url": "https://s2.q4cdn.com/470004039/files/doc_earnings/2024/q4/filing/10-Q4-2024-As-Filed.pdf",
+    "first_page": 1,
+    "last_page": 60
+  },
+  {
+    "ticker": "AAPL",
+    "company": "Apple",
+    "fiscal_year": "FY2025",
+    "file": "AAPL_FY2025.pdf",
+    "url": "https://s2.q4cdn.com/470004039/files/doc_earnings/2025/q4/filing/10K-Q4-2025-as-filed.pdf",
+    "first_page": 1,
+    "last_page": 61
+  },
+  {
+    "ticker": "AAPL",
+    "company": "Apple",
+    "fiscal_year": "FY2026",
+    "file": "AAPL_FY2026.pdf",
+    "url": "https://s2.q4cdn.com/470004039/files/doc_earnings/2026/q4/filing/10K-Q4-2026-as-filed.pdf",
+    "first_page": 1,
+    "last_page": 66
+  },
+  {
+    "ticker": "AMZN",
+    "company": "Amazon",
+    "fiscal_year": "FY2024",
+    "file": "AMZN_FY2024.pdf",
+    "url": "https://s2.q4cdn.com/299287126/files/doc_financials/2024/q4/e42c2068-bad5-4ab6-ae57-36ff8b2aeffd.pdf",
+    "first_page": 1,
+    "last_page": 77
+  },
+  {
+    "ticker": "AMZN",
+    "company": "Amazon",
+    "fiscal_year": "FY2025",
+    "file": "AMZN_FY2025.pdf",
+    "url": "https://s2.q4cdn.com/299287126/files/doc_financials/2026/ar/Amazon-2025-Annual-Report.pdf",
+    "first_page": 12,
+    "last_page": 90
+  },
+  {
+    "ticker": "GOOGL",
+    "company": "Alphabet",
+    "fiscal_year": "FY2024",
+    "file": "GOOGL_FY2024.pdf",
+    "url": "https://s206.q4cdn.com/479360582/files/doc_financials/2024/q4/goog-10-k-2024.pdf",
+    "first_page": 1,
+    "last_page": 99
+  },
+  {
+    "ticker": "GOOGL",
+    "company": "Alphabet",
+    "fiscal_year": "FY2025",
+    "file": "GOOGL_FY2025.pdf",
+    "url": "https://s206.q4cdn.com/479360582/files/doc_financials/2025/q4/GOOG-10-K-2025.pdf",
+    "first_page": 1,
+    "last_page": 99
+  },
+  {
+    "ticker": "NVDA",
+    "company": "NVIDIA",
+    "fiscal_year": "FY2024",
+    "file": "NVDA_FY2024.pdf",
+    "url": "https://s201.q4cdn.com/141608511/files/doc_financials/2024/q4/1cbe8fe7-e08a-46e3-8dcc-b429fc06c1a4.pdf",
+    "first_page": 1,
+    "last_page": 85
+  },
+  {
+    "ticker": "NVDA",
+    "company": "NVIDIA",
+    "fiscal_year": "FY2025",
+    "file": "NVDA_FY2025.pdf",
+    "url": "https://s201.q4cdn.com/141608511/files/doc_financials/2025/q4/177440d5-3b32-4185-8cc8-95500a9dc783.pdf",
+    "first_page": 1,
+    "last_page": 87
+  },
+  {
+    "ticker": "NVDA",
+    "company": "NVIDIA",
+    "fiscal_year": "FY2026",
+    "file": "NVDA_FY2026.pdf",
+    "url": "https://s201.q4cdn.com/141608511/files/doc_financials/2026/q4/10K-NVDA.pdf",
+    "first_page": 1,
+    "last_page": 85
+  },
+  {
+    "ticker": "TSLA",
+    "company": "Tesla",
+    "fiscal_year": "FY2024",
+    "file": "TSLA_FY2024.pdf",
+    "url": "https://ir.tesla.com/_flysystem/s3/sec/000162828025003063/tsla-20241231-gen.pdf",
+    "first_page": 1,
+    "last_page": 112
+  },
+  {
+    "ticker": "TSLA",
+    "company": "Tesla",
+    "fiscal_year": "FY2025",
+    "file": "TSLA_FY2025.pdf",
+    "url": "https://ir.tesla.com/_flysystem/s3/sec/000162828026003952/tsla-20251231-gen.pdf",
+    "first_page": 1,
+    "last_page": 106
+  }
+]

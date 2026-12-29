@@ -1,22 +1,17 @@
-import { useEffect, useState } from "react";
-import { MEASURES, growthOf, pointOf, restatements, series, type Measure, type Point } from "../lib/engine.ts";
+import { useEffect, useRef, useState } from "react";
+import { MEASURES, breaksFor, gapNotes, growthOf, inSentence, pointOf, restatements, series, yearsBetween, type Measure, type Point } from "../lib/engine.ts";
 import type { CompanyFile } from "../../shared/types.ts";
-import { LineChart } from "../components/charts.tsx";
-import { breaksFor } from "../lib/comparable.ts";
-import { Fig, Tick, growthSource, type Source } from "../components/source.tsx";
+import { LineChart, Spark } from "../components/charts.tsx";
+import { Fig, Tick, figureSource, growthSource, missing, type Source } from "../components/source.tsx";
 import { AskForm, Loaded, MeasureSelect, PageHead, Scroll } from "../components/ui.tsx";
 import { corpus, useAsync } from "../lib/data.ts";
-import { downloadCsv, fmt, fmtDate, isNegative } from "../lib/format.ts";
+import { downloadCsv, fmt, fmtCount, fmtDate, isNegative, minus } from "../lib/format.ts";
 import { companyMeta } from "../lib/meta.ts";
-import { previousYear } from "../lib/snapshot.ts";
-import { navigate, usePage } from "../lib/router.tsx";
+import { latestValue, previousYear, useLatest } from "../lib/snapshot.ts";
+import { Link, navigate, usePage } from "../lib/router.tsx";
 import { NotFound } from "./not-found.tsx";
 
 const GROUPS = ["Income", "Balance sheet", "Cash flow", "Per share", "Ratios"] as const;
-
-const sourceFor = (name: string, m: Measure, p: Point): Source => ({
-  title: `${name}, ${MEASURES[m].label.toLowerCase()}, ${p.year}`, citations: p.citations, trace: p.trace, note: p.note,
-});
 
 /** Measures whose value includes discontinued operations when the company reports them. */
 const WITH_DISCONTINUED = new Set<Measure>(["net_profit", "net_margin", "return_on_equity", "return_on_assets", "eps_diluted"]);
@@ -41,7 +36,25 @@ function discontinuedNote(company: CompanyFile, year: string) {
   return { year, text, source };
 }
 
-const isRestated = (m: Measure, p: Point) => p.citations.some((c) => c.measure === m && c.restated?.length);
+/** The figures that describe a company at a glance. Those it does not report are left out. */
+const HEADLINE: Measure[] = ["revenue", "net_profit", "net_margin", "free_cash_flow", "return_on_equity", "eps_diluted"];
+
+/** The three largest US dollar reporters in the sector. */
+function Peers({ company, measure }: { company: CompanyFile; measure: Measure }) {
+  const latest = useLatest();
+  const size = (r: NonNullable<typeof latest.data>["rows"][number]) => Number(latestValue(r, "revenue") ?? 0);
+  const peers = (latest.data?.rows ?? [])
+    .filter((r) => r.company.sector === company.sector && r.company.ticker !== company.ticker && r.company.currency === "USD")
+    .sort((a, b) => size(b) - size(a))
+    .slice(0, 3);
+  if (!peers.length) return null;
+  const names = peers.map((p) => p.company.name);
+  return (
+    <Link className="more" to={`/compare?c=${[company, ...peers.map((p) => p.company)].map((c) => c.ticker).join(",")}&m=${measure}`}>
+      Compare with {names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}
+    </Link>
+  );
+}
 
 function Body({ company }: { company: CompanyFile }) {
   const { name, ticker, currency } = company;
@@ -49,11 +62,23 @@ function Body({ company }: { company: CompanyFile }) {
   const available = Object.values(MEASURES).filter((m) => series(company, m.key).length > 0);
   const [measure, setMeasure] = useState<Measure>(available.find((m) => m.key === "revenue")?.key ?? available[0]?.key ?? "revenue");
   const [all, setAll] = useState(false);
+  const chart = useRef<HTMLHeadingElement>(null);
+  const show = (m: Measure) => {
+    setMeasure(m);
+    chart.current?.scrollIntoView({ block: "start" });
+    chart.current?.focus({ preventScroll: true });
+  };
   const columns = all ? years : years.slice(-6);
-  const points = series(company, measure);
+  // Every year from the first figure to the latest filing, so a year without one is a gap in the line.
+  const first = series(company, measure)[0]?.year;
+  const points = first ? yearsBetween(first, years.at(-1)!).map((y) => pointOf(company, measure, y)) : [];
   const chartYears = points.map((p) => p.year);
   const restated = restatements(company);
+  // The table marks exactly the figures the list below it names, so rounding between filings is not flagged.
+  const differing = new Set(restated.map((r) => `${r.measure} ${r.year}`));
+  const isRestated = (m: Measure, p: Point) => differing.has(`${m} ${p.year}`);
   const latest = years.at(-1)!;
+  const old = useLatest().data?.rows.find((r) => r.company.ticker === ticker)?.outdated;
   const discontinued = years.map((y) => discontinuedNote(company, y)).filter((d) => d !== null);
   const flagged = (m: Measure, year: string) => (WITH_DISCONTINUED.has(m) ? discontinued.find((d) => d.year === year) : undefined);
   const notes = (shown: string[], mark = "") => {
@@ -84,16 +109,34 @@ function Body({ company }: { company: CompanyFile }) {
       ),
     ]);
 
-  const headline = (m: Measure, label: string) => {
-    const p = pointOf(company, m, latest);
+  const before = previousYear(latest);
+  const headline = (m: Measure) => {
+    const { label, unit } = MEASURES[m];
+    const value = pointOf(company, m, latest).value;
+    if (value === null) return /equity/i.test(pointOf(company, m, latest).note ?? "") ? (
+      <div key={m}><dt>{label}</dt><dd className="missing">Not meaningful</dd><dd className="change">Equity is zero or negative</dd></div>
+    ) : null;
+    const pair = company.years[before] ? growthOf(company, m, before, latest) : null;
+    const points = unit === "percent" && pair?.from.value != null && pair.to.value != null
+      ? (Number(pair.to.value) - Number(pair.from.value)).toFixed(1) : null;
+    const change = points === null ? null : (
+      <span className="fig">
+        {Number(points) > 0 ? "+" : ""}{minus(points)} points
+        <Tick label={`Source for ${name} ${inSentence(m)} change ${latest}`} source={growthSource(ticker, m, before, latest)} />
+      </span>
+    );
     return (
-      <div>
+      <div key={m}>
         <dt>{label}</dt>
-        <dd><Fig value={p.value} unit={MEASURES[m].unit} currency={currency} label={`Source for ${name} ${MEASURES[m].label.toLowerCase()} ${latest}`} source={sourceFor(name, m, p)} /></dd>
+        <dd><Fig value={value} unit={unit} currency={currency} label={`Source for ${name} ${inSentence(m)} ${latest}`} source={figureSource(ticker, m, latest)} /></dd>
+        <dd className="change">
+          {change ?? (pair?.percent && unit !== "percent"
+            ? <Fig value={pair.percent} signed unit="percent" label={`Source for ${name} ${inSentence(m)} growth ${latest}`} source={growthSource(ticker, m, before, latest)} />
+            : "No percentage")} on {before}
+        </dd>
       </div>
     );
   };
-  const growth = growthOf(company, "revenue", previousYear(latest), latest).percent;
 
   return (
     <>
@@ -102,17 +145,12 @@ function Body({ company }: { company: CompanyFile }) {
         lede={<>{ticker} · {company.sector} · Reports in {currency} · SEC CIK {company.cik}</>}
       >
         <dl className="key-stats">
-          {headline("revenue", `${latest} revenue`)}
-          {headline("net_margin", `${latest} net margin`)}
-          <div>
-            <dt>{latest} revenue growth</dt>
-            <dd><Fig value={growth} unit="percent" label={`Source for ${name} revenue growth ${latest}`} source={growthSource(ticker, "revenue", previousYear(latest), latest)} /></dd>
-          </div>
+          {HEADLINE.map(headline)}
         </dl>
-        <p className="facts">{years[0]} to {latest}. The latest year ended {fmtDate(company.years[latest].end)}.</p>
+        <p className="facts">{latest}, which ended {fmtDate(company.years[latest].end)}.{old && " A newer annual report may exist."} {fmtCount(years.length)} years of filings, from {years[0]}.</p>
 
         <section aria-labelledby="chart-title" className="head-chart">
-          <h2 id="chart-title">Over time</h2>
+          <h2 id="chart-title" ref={chart} tabIndex={-1}>{MEASURES[measure].label}</h2>
           <label className="inline">
             Measure
             <MeasureSelect value={measure} onChange={(m) => setMeasure(m as Measure)} filter={(k) => available.some((a) => a.key === k)} />
@@ -120,13 +158,15 @@ function Body({ company }: { company: CompanyFile }) {
           <p className="muted">{MEASURES[measure].description}</p>
           <LineChart
             key={measure}
-            title={`${MEASURES[measure].label}, ${chartYears[0]} to ${chartYears.at(-1)}`}
+            title={`${chartYears[0]} to ${chartYears.at(-1)}`}
             years={chartYears}
-            series={[{ key: ticker, label: ticker, values: points.map((p) => p.value), breaks: breaksFor(company, measure, chartYears) }]}
+            series={[{ key: ticker, label: ticker, values: points.map((p) => p.value), breaks: breaksFor(company, measure, chartYears), source: (year) => figureSource(ticker, measure, year), absent: (year) => missing(pointOf(company, measure, year)) }]}
+            gaps={gapNotes(company, measure, chartYears)}
             unit={MEASURES[measure].unit}
             currency={currency}
           />
           {WITH_DISCONTINUED.has(measure) && notes(chartYears)}
+          <p><Peers company={company} measure={measure} /></p>
         </section>
       </PageHead>
 
@@ -142,10 +182,7 @@ function Body({ company }: { company: CompanyFile }) {
           <button type="button" className="btn" onClick={csv}>Download CSV</button>
         </div>
         <p className="muted">
-          Each figure is the latest filed value. A <span className="restated-mark">dashed red underline</span> means an
-          earlier filing reported a different one. A <span className="unlike-mark">dashed divider</span> before a figure means
-          it is not like for like with the year to its left. Ratios use year-end balances, not averages.
-          {notes(columns) && " A † means net profit, and ratios and EPS built on it, include discontinued operations."}
+          Each figure is the latest filed value. Select a measure to chart it.
         </p>
         <Scroll label="Financial statements table" end={columns.join()}>
           <table className="dense statement">
@@ -153,6 +190,7 @@ function Body({ company }: { company: CompanyFile }) {
             <thead>
               <tr>
                 <th scope="col" className="stick">Measure</th>
+                <th scope="col" className="wide">Trend</th>
                 {columns.map((y) => <th scope="col" className="num" key={y}>{y}</th>)}
               </tr>
             </thead>
@@ -160,21 +198,23 @@ function Body({ company }: { company: CompanyFile }) {
               const rows = available
                 .filter((m) => m.group === group)
                 .map((m) => ({ m, cells: columns.map((y) => pointOf(company, m.key, y)), breaks: breaksFor(company, m.key, columns) }))
-                .filter((r) => r.cells.some((p) => p.value != null));
+                .filter((r) => r.cells.some((p) => p.value != null || missing(p)));
               if (!rows.length) return null;
               return (
                 <tbody key={group}>
-                  <tr className="group"><th scope="colgroup" colSpan={columns.length + 1}><span>{group}</span></th></tr>
+                  <tr className="group"><th scope="colgroup" colSpan={columns.length + 2}><span>{group}</span></th></tr>
                   {rows.map(({ m, cells, breaks }) => (
                     <tr key={m.key}>
-                      <th scope="row" className="stick">{m.label}</th>
+                      <th scope="row" className="stick"><button type="button" className="measure" title={`Chart ${inSentence(m.key)}`} onClick={() => show(m.key)}>{m.label}</button></th>
+                      <td className="wide"><Spark values={cells.map((p) => p.value)} /></td>
                       {cells.map((p, i) => (
                         <td className={`num ${breaks[columns[i]] ? "unlike-cell" : ""}`} key={columns[i]} title={breaks[columns[i]]?.reason}>
                           {p.value == null ? (
-                            <span className="missing"><span aria-hidden="true">–</span><span className="sr-only">not reported</span></span>
+                            missing(p) ? <span className="missing" title={p.note}>not meaningful</span>
+                              : <span className="missing"><span aria-hidden="true">–</span><span className="sr-only">not reported</span></span>
                           ) : (
                             <>
-                              <Fig value={p.value} unit={m.unit} currency={currency} className={isRestated(m.key, p) ? "restated-mark" : ""} label={`Source for ${name} ${m.label.toLowerCase()} ${p.year}`} source={sourceFor(name, m.key, p)} />
+                              <Fig value={p.value} unit={m.unit} currency={currency} className={isRestated(m.key, p) ? "restated-mark" : ""} label={`Source for ${name} ${inSentence(m.key)} ${p.year}`} source={figureSource(ticker, m.key, p.year)} />
                               {isRestated(m.key, p) && <span className="sr-only">, reported differently in another filing</span>}
                               {flagged(m.key, columns[i]) && (
                                 <abbr className="dagger" title={flagged(m.key, columns[i])!.text} aria-label={flagged(m.key, columns[i])!.text}>†</abbr>
@@ -191,6 +231,11 @@ function Body({ company }: { company: CompanyFile }) {
             })}
           </table>
         </Scroll>
+        <ul className="key">
+          {restated.some((r) => columns.includes(r.year)) && <li><span className="restated-mark">Dashed underline</span> An earlier filing reported a different value.</li>}
+          {available.some((m) => Object.keys(breaksFor(company, m.key, columns)).length > 0) && <li><span className="unlike-mark">Dashed divider</span> May not be like for like with the year to its left.</li>}
+          {notes(columns) && <li><span>†</span> Includes discontinued operations, as do ratios and EPS built on net profit.</li>}
+        </ul>
         {notes(columns, "†")}
       </section>
 
@@ -221,8 +266,9 @@ function Body({ company }: { company: CompanyFile }) {
                 <tbody>
                   {restated.map((r) => {
                     const label = MEASURES[r.measure].label;
-                    const side = (c: typeof r.original, which: string) => (
-                      <Fig value={c.value} unit={c.unit} currency={c.currency} className={which === "first filed" ? "was" : ""} label={`Source for ${name} ${label.toLowerCase()} ${r.year}, ${which}`} source={{ title: `${name}, ${label.toLowerCase()}, ${r.year}, ${which}`, citations: [c] }} />
+                    const note = r.splitAdjusted ? "The table adjusts this figure for a later stock split. The filing below shows it as filed." : undefined;
+                    const side = (c: typeof r.original, value: string, which: string) => (
+                      <Fig value={value} unit={c.unit} currency={c.currency} label={`Source for ${name} ${inSentence(r.measure)} ${r.year}, ${which}`} source={{ title: `${name}, ${inSentence(r.measure)}, ${r.year}, ${which}`, citations: [c], note }} />
                     );
                     const filing = (c: typeof r.original) => (
                       <a href={c.url} target="_blank" rel="noreferrer">{c.form}, {fmtDate(c.filed)}</a>
@@ -231,11 +277,11 @@ function Body({ company }: { company: CompanyFile }) {
                       <tr key={`${r.measure}-${r.year}`}>
                         <th scope="row" className="stick">{label}</th>
                         <td>{r.year}</td>
-                        <td className="num">{side(r.original, "first filed")}</td>
-                        <td className="num">{side(r.current, "current")}</td>
+                        <td className="num">{side(r.original, r.before, "first filed")}</td>
+                        <td className="num">{side(r.current, r.after, "latest filed")}</td>
                         <td className="num">
                           {r.changePercent == null ? <span className="missing">not defined</span> : (
-                            <Fig value={r.changePercent} unit="percent" className={isNegative(r.changePercent) ? "neg" : ""} label={`Source for change in ${name} ${label.toLowerCase()} ${r.year}`} source={{ title: `${name}, change in ${label.toLowerCase()}, ${r.year}`, citations: [r.current, r.original] }} />
+                            <Fig value={r.changePercent} signed unit="percent" label={`Source for change in ${name} ${inSentence(r.measure)} ${r.year}`} source={{ title: `${name}, change in ${inSentence(r.measure)}, ${r.year}`, citations: [r.current, r.original] }} />
                           )}
                         </td>
                         <td>{filing(r.original)}</td>
@@ -252,7 +298,7 @@ function Body({ company }: { company: CompanyFile }) {
 
       <section aria-labelledby="ask-title">
         <h2 id="ask-title">Ask about {name}</h2>
-        <AskForm initial={`What was ${name}'s revenue in ${latest}?`} label="Your question" />
+        <AskForm initial={`${name} ${available.some((m) => m.key === "net_margin") ? "net margin" : "revenue"} over the last 5 years`} label="Your question" />
       </section>
       </div>
     </>
@@ -269,7 +315,7 @@ export default function CompanyPage({ ticker }: { ticker: string }) {
     if (location.pathname !== `/company/${ticker}`) navigate(`/company/${ticker}${location.search}`, { replace: true });
   }, [ticker]);
 
-  if (state.data === null) return <NotFound message={`${ticker.toUpperCase()} is not in the corpus.`} />;
+  if (state.data === null) return <NotFound message={`${ticker.toUpperCase()} is not in the data.`} />;
   if (!state.data)
     return (
       <PageHead title={ticker.toUpperCase()}>

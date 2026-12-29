@@ -14,6 +14,15 @@ from app.schemas.documents import ChunkEvidence, DocumentMetadata
 
 _HEADING_RE = re.compile(r"^(?:\d+(?:\.\d+)*\s+)?[A-Z][A-Za-z0-9 ,&\-/]{3,70}$")
 
+_AMOUNT_RE = re.compile(r"\d,\d{2,3}(?!\d)|(?<![\w-])-?(?!(?:19|20)\d{2}$)\d+$")
+
+
+def _is_heading(line: str) -> bool:
+    """Short title-like lines are headings, unless they are a row that ends in an amount."""
+    if not _HEADING_RE.match(line) or _AMOUNT_RE.search(line):
+        return False
+    return line.isupper() or len(line.split()) <= 7
+
 
 def _make_evidence_id(document_id: str, page_index: int, chunk_idx: int, kind: str = "t") -> str:
     return f"{document_id}:p{page_index}:{kind}{chunk_idx}"
@@ -136,6 +145,7 @@ def chunk_section_and_table_aware(
         lines = page.text.splitlines()
         buffer: list[str] = []
         buffer_len = 0
+        headings: list[str] = []  # headings with no text under them yet
 
         def _flush_text() -> None:
             nonlocal idx, buffer, buffer_len
@@ -166,20 +176,28 @@ def chunk_section_and_table_aware(
             buffer = []
             buffer_len = 0
 
+        def _add_line(line: str) -> None:
+            nonlocal buffer_len
+            if buffer_len + len(line) + 1 > max_chars:
+                _flush_text()
+            buffer.append(line)
+            buffer_len += len(line) + 1
+
         for line in lines:
             stripped = line.strip()
             if not stripped:
                 continue
-            if _HEADING_RE.match(stripped) and stripped.isupper() or (
-                _HEADING_RE.match(stripped) and len(stripped.split()) <= 7 and not stripped.endswith(".")
-            ):
+            if _is_heading(stripped):
                 _flush_text()
+                headings.append(stripped)
                 current_section = stripped
                 continue
-            if buffer_len + len(stripped) + 1 > max_chars:
-                _flush_text()
-            buffer.append(stripped)
-            buffer_len += len(stripped) + 1
+            # The last heading labels the chunk; earlier ones would otherwise be lost.
+            for text_line in [*headings[:-1], stripped]:
+                _add_line(text_line)
+            headings = []
+        for heading in headings:
+            _add_line(heading)
         _flush_text()
 
         # Preserve extracted tables with header line on every emitted table chunk

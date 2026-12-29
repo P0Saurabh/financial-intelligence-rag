@@ -6,13 +6,6 @@ import { PAGES } from "../lib/meta.ts";
 import { fmtCount, fmtDate } from "../lib/format.ts";
 import { Link, usePage } from "../lib/router.tsx";
 
-const BENCHMARK = [
-  ["V1", "0.8678", "0.6442", "0.6970", "9.25 ms"],
-  ["V2", "0.8656", "0.6630", "0.7075", "10.58 ms"],
-  ["V3", "0.8656", "0.6630", "0.7075", "12.86 ms"],
-  ["V4", "0.8656", "0.6630", "0.7075", "12.08 ms"],
-];
-
 export default function MethodPage() {
   usePage(PAGES.method.title, PAGES.method.description);
   const index = useAsync(() => corpus.index(), "index");
@@ -55,7 +48,7 @@ export default function MethodPage() {
           <p>
             Johnson &amp; Johnson's {r.year} revenue was first filed as{" "}
             <Fig value={r.original.value} unit="money" currency={r.original.currency} className="was" label={`Source for Johnson & Johnson revenue ${r.year}, first filed`} source={{ title: `Johnson & Johnson, revenue, ${r.year}, first filed`, citations: [r.original] }} />{" "}
-            and later restated as{" "}
+            and later reported as{" "}
             <Fig value={r.current.value} unit="money" currency={r.current.currency} label={`Source for Johnson & Johnson revenue ${r.year}, latest filed`} source={{ title: `Johnson & Johnson, revenue, ${r.year}, latest filed`, citations: [r.current] }} />.
             Pages show the latest filed value and keep the earlier ones.
           </p>
@@ -103,28 +96,6 @@ export default function MethodPage() {
           </>
         )}
       </Loaded>
-
-      <h2>Retrieval benchmark</h2>
-      <p>
-        This measures the separate private edition of the project, which searches uploaded documents. It does not measure the answers on this
-        site. Latest run: 150 FinanceBench questions, extracted evidence-page corpus only, 18 December 2026. No dense model, cross-encoder or live
-        LLM was used.
-      </p>
-      <Scroll label="Retrieval benchmark">
-        <table>
-          <caption className="sr-only">Retrieval scores by pipeline version</caption>
-          <thead><tr><th scope="col">Version</th><th scope="col" className="num">Recall@5</th><th scope="col" className="num">MRR</th><th scope="col" className="num">nDCG@5</th><th scope="col" className="num">p95 latency</th></tr></thead>
-          <tbody>
-            {BENCHMARK.map(([v, ...cells]) => (
-              <tr key={v}><th scope="row">{v}</th>{cells.map((c, i) => <td className="num" key={i}>{c}</td>)}</tr>
-            ))}
-          </tbody>
-        </table>
-      </Scroll>
-      <p>
-        This diagnostic uses corpus-aware company and year filters and an isolated extracted-page corpus. It is not directly comparable to the
-        older recorded benchmark, is not a full-PDF retrieval test, and does not measure final answer accuracy.
-      </p>
 
       <h2>Limits</h2>
       <ul>

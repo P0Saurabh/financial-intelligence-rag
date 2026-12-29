@@ -98,6 +98,15 @@ class FinancialFact(BaseModel):
     printed_page: str | None = None
     notes: str | None = None
 
+    @property
+    def reviewed(self) -> bool:
+        """False for figures extracted by pattern that nobody has approved."""
+        return not (self.notes or "").startswith("regex_extracted")
+
+    @property
+    def pending_review(self) -> bool:
+        return not self.reviewed and "rejected" not in (self.notes or "")
+
 
 class CalculationOperand(BaseModel):
     name: str
@@ -148,6 +157,9 @@ class ResearchQueryResponse(BaseModel):
     answer: str
     verification_label: VerificationLabel
     verification_findings: list[VerificationFinding] = Field(default_factory=list)
+    facts: list[FinancialFact] = Field(
+        default_factory=list, description="Verified figures found for this question."
+    )
     citations: list[ChunkEvidence] = Field(default_factory=list)
     retrieved_evidence_ids: list[str] = Field(default_factory=list)
     calculations: list[CalculationTrace] = Field(default_factory=list)
@@ -174,6 +186,7 @@ class CompareResponse(BaseModel):
     rows: list[dict[str, Any]] = Field(default_factory=list)
     calculations: list[CalculationTrace] = Field(default_factory=list)
     missing_data: list[str] = Field(default_factory=list)
+    missing_reasons: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -207,3 +220,4 @@ class HealthResponse(BaseModel):
     admin_enabled: bool = True
     auth_required: bool = False
     saas_mode: bool = False
+    public_demo: bool = False

@@ -1,7 +1,12 @@
-import type { CalcTrace, Citation, CompanyFile, MetricKey, Reported } from "../types.ts";
+import type { CalcTrace, Citation, CompanyFile, CorpusIndex, MetricKey, Reported } from "../types.ts";
 import type { GrowthResult, Measure, Point, Restatement } from "./contract.ts";
 import { MEASURES, inSentence } from "./measures.ts";
 import { D, fixed2, formatValue } from "./format.ts";
+
+/** Banks: their operating cash flow moves with deposits, loans and trading balances. */
+export const BANKS = new Set(["BAC", "C", "GS", "JPM", "MS", "WFC"]);
+export const BANK_CASH_FLOW = "A bank's operating cash flow moves with deposits, loans and trading, so free cash flow is not meaningful for it.";
+export const isFreeCash = (measure: Measure) => measure === "free_cash_flow" || measure === "fcf_margin";
 
 const SUFFIXES = /[\s,]+(inc|incorporated|corp|corporation|company|co|ltd|limited|plc|n\.?v|s\.?a|ag|se|holdings?|group|& co)\.?$/i;
 
@@ -150,7 +155,8 @@ function evaluate(
       note: `Adjusted for the ${splits.join(" and ")} split${splits.length > 1 ? "s" : ""}; filed as ${text(metric)}.`,
     };
   }
-  if (measure === "free_cash_flow" || measure === "fcf_margin") {
+  if (isFreeCash(measure)) {
+    if (BANKS.has(company.ticker)) return { ...base, note: BANK_CASH_FLOW };
     const free = value("operating_cash_flow").minus(value("capex").abs());
     const freeText = `${text("operating_cash_flow")} − ${text("capex")}`;
     if (measure === "free_cash_flow") return trace(free.toFixed(), info.formula!, freeText);
@@ -296,8 +302,8 @@ export function restatements(company: CompanyFile): Restatement[] {
       const original = onTodaysBasis(company, metric, first);
       // Backstop for a split the data does not list.
       if (isPerShare(metric) && isSplit(original.toFixed(), onTodaysBasis(company, metric, last).toFixed())) continue;
-      const change = original.isZero() ? null
-        : onTodaysBasis(company, metric, last).minus(original).div(original.abs()).times(100);
+      const now = onTodaysBasis(company, metric, last);
+      const change = original.isZero() ? null : now.minus(original).div(original.abs()).times(100);
       if (change && change.abs().lt("0.05")) continue;
       const originalCitation = citationFor(company, metric, year, first);
       originalCitation.id += ":original";
@@ -309,6 +315,9 @@ export function restatements(company: CompanyFile): Restatement[] {
           end: company.years[year]?.end ?? "",
           original: originalCitation,
           current: citationFor(company, metric, year, last),
+          before: original.toDecimalPlaces(4).toFixed(),
+          after: now.toDecimalPlaces(4).toFixed(),
+          splitAdjusted: !factorFor(company, metric, first).eq(1) || !factorFor(company, metric, last).eq(1),
           changePercent: change ? fixed2(change) : null,
         },
       });
@@ -317,4 +326,10 @@ export function restatements(company: CompanyFile): Restatement[] {
   return out
     .sort((a, b) => b.size - a.size || yearNumber(b.item.year) - yearNumber(a.item.year))
     .map((entry) => entry.item);
+}
+
+/** Companies whose latest year is old enough that a newer annual report has probably been filed. */
+export function outdated(index: CorpusIndex, ticker: string): string | undefined {
+  const end = index.companies.find((c) => c.ticker === ticker)?.latestEnd;
+  return end && Date.parse(index.dataThrough) - Date.parse(end) > 456 * 86_400_000 ? end : undefined;
 }

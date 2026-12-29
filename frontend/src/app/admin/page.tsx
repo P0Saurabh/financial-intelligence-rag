@@ -1,57 +1,291 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { fetchPendingFacts, reviewFact, type PendingFact, fetchAccounts, createAccount, toggleAccount, type Account, setAdminKey, fetchAdminOverview, fetchDocuments, fetchEvaluationResults, uploadDocument, deleteDocument, type AdminOverview, type DocumentMetadata } from "@/lib/api";
-import "../product.css";
-import "./admin.css";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  ApiError, createAccount, fetchAccounts, fetchAdminOverview, fetchDocuments, fetchEvaluationResults, fetchOriginal, fetchPendingFacts, messageOf, restoreFact,
+  reviewFact, setAdminKey, toggleAccount, type Account, type AdminOverview, type DocumentMetadata, type EvaluationRun, type PendingFact,
+} from "@/lib/api";
+import { amount, corpus, label, page } from "@/lib/format";
+import { Filings } from "@/components/library";
+import { PageHead, Shell, useView } from "@/components/shell";
+import { Alert, Brand, Confirm, Scroll } from "@/components/ui";
 
-type Tab = "overview" | "filings" | "benchmarks" | "accounts" | "review";
+const VIEWS = ["overview", "filings", "review", "evaluation", "accounts"] as const;
+type View = (typeof VIEWS)[number];
 const customerUrl = process.env.NEXT_PUBLIC_CUSTOMER_URL ?? "/";
+const count = (n: number) => n.toLocaleString("en-US");
+const percent = (n: number) => `${(n * 100).toFixed(2)}%`;
+/** Run IDs look like "V4_20261218T144259Z". */
+const ran = (r: EvaluationRun) => {
+  const m = /_(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)/.exec(r.run_id);
+  return m ? `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]} UTC` : r.run_id;
+};
+
+interface Data { docs: DocumentMetadata[]; runs: EvaluationRun[]; pending: PendingFact[]; accounts: Account[] }
+const EMPTY: Data = { docs: [], runs: [], pending: [], accounts: [] };
+
+function Gate({ error, busy, onKey }: { error: ApiError | null; busy: boolean; onKey: (key: string) => void }) {
+  const offline = error?.status === 0;
+  return (
+    <main className="gate">
+      <div className="gate-intro"><Brand note="Operator console" /><h1>Run the library behind the answers.</h1><p>Add filings, check extracted figures and manage workspaces.</p></div>
+      <form className="gate-form" onSubmit={(e) => { e.preventDefault(); onKey(String(new FormData(e.currentTarget).get("key")).trim()); }}>
+        <h2>Operator access</h2>
+        {error && (offline || error.status !== 403) && <Alert>{error.message}</Alert>}
+        {error && !offline && error.status === 403 && <p className="muted">{error.message}</p>}
+        <label>Operator key<input name="key" type="password" autoComplete="off" required={!offline} /></label>
+        <button className="btn primary" disabled={busy}>{busy ? "Connecting…" : offline ? "Try again" : "Connect"}</button>
+        <p><a href={customerUrl}>Back to the workspace</a></p>
+      </form>
+    </main>
+  );
+}
+
+function Review({ pending, total, onDone }: { pending: PendingFact[]; total: number; onDone: () => Promise<void> }) {
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState<{ text: string; undo?: PendingFact } | null>(null);
+  async function original(p: PendingFact) {
+    // Opened before the file is fetched, because browsers block a window that opens later.
+    const tab = window.open("", "_blank");
+    setError("");
+    try {
+      const url = URL.createObjectURL(await fetchOriginal(p.source!.document_id));
+      if (tab) tab.location.href = `${url}#page=${p.source!.pdf_page_index + 1}`;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) { tab?.close(); setError(messageOf(e)); }
+  }
+  async function undo(p: PendingFact) {
+    setBusy(p.fact.fact_id);
+    setError("");
+    try {
+      await restoreFact(p.fact.fact_id);
+      setStatus({ text: `Waiting for review again: ${named(p)}.` });
+      await onDone();
+    } catch (e) { setError(messageOf(e)); } finally { setBusy(""); }
+  }
+  const named = ({ fact: f }: PendingFact) => `${f.company} ${f.fiscal_year} ${label(f.metric).toLowerCase()}`;
+  async function decide(p: PendingFact, approved: boolean) {
+    setBusy(p.fact.fact_id);
+    setError("");
+    try {
+      await reviewFact(p.fact.fact_id, approved);
+      setStatus({ text: `${approved ? "Approved" : "Rejected"}: ${named(p)}.`, undo: p });
+      setChecked((old) => new Set([...old].filter((id) => id !== p.fact.fact_id)));
+      await onDone();
+    } catch (e) { setError(messageOf(e)); } finally { setBusy(""); }
+  }
+  return (
+    <>
+      <PageHead title="Review figures" lede="Figures read automatically from a filing. Answers use one only after you check it against the original." />
+      {error && <Alert>{error}</Alert>}
+      <div role="status">
+        {status && <div className="notice good"><p>{status.text}</p>{status.undo && <button type="button" className="btn small" disabled={!!busy} onClick={() => void undo(status.undo!)}>Undo</button>}</div>}
+      </div>
+      {total > pending.length && <p className="muted">Showing {pending.length} of {count(total)} waiting.</p>}
+      {!pending.length && <section className="empty"><h2>Nothing to review</h2><p>Figures read from new filings will appear here.</p></section>}
+      <ul className="reviews">
+        {pending.map((p) => {
+          const { fact: f, source } = p;
+          return (
+            <li key={f.fact_id} className="card">
+              <div className="split">
+                <h2>{f.company}, {label(f.metric).toLowerCase()}, {f.fiscal_year}</h2>
+                <p className="review-value">{amount(f.value, f.currency, f.scale_unit)}</p>
+              </div>
+              {source ? <><blockquote className="record">{source.text}</blockquote><p className="muted">{label(f.reporting_basis)}. {p.filename ? `${p.filename}, ` : ""}{page(source).replace(/^P(?=age)/, "p")}, {source.section}.</p>{p.original_stored ? <button type="button" className="btn small" onClick={() => void original(p)}>Open the original at PDF page {source.pdf_page_index + 1}</button> : <p className="muted">The original file is not stored here, so check your own copy.</p>}</> : <p className="muted">The passage this was read from is no longer stored, so it cannot be approved.</p>}
+              <label className="check"><input type="checkbox" disabled={!source} checked={checked.has(f.fact_id)} onChange={(e) => setChecked((old) => { const next = new Set(old); if (e.target.checked) next.add(f.fact_id); else next.delete(f.fact_id); return next; })} />I checked the measure, amount, year, basis, currency and scale in the original filing.</label>
+              <div className="actions">
+                <button type="button" className="btn primary" disabled={!!busy || !checked.has(f.fact_id)} onClick={() => void decide(p, true)}>{busy === f.fact_id ? "Saving…" : "Approve"}</button>
+                <button type="button" className="btn" disabled={!!busy} onClick={() => void decide(p, false)}>Reject</button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+function Accounts({ accounts, onDone }: { accounts: Account[]; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [disabling, setDisabling] = useState<Account | null>(null);
+  async function act(work: () => Promise<unknown>, message: string) {
+    setBusy(true);
+    setError("");
+    setStatus("");
+    try { await work(); setStatus(message); await onDone(); return true; } catch (e) { setError(messageOf(e)); return false; } finally { setBusy(false); setDisabling(null); }
+  }
+  async function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    if (await act(() => createAccount(String(data.get("email")), String(data.get("workspace")), String(data.get("password"))), "Workspace created. Share the first password over a secure channel.")) form.reset();
+  }
+  return (
+    <>
+      <PageHead title="Workspaces" lede="Each customer has a separate library that other customers cannot open." />
+      {error && <Alert>{error}</Alert>}
+      {status && <div role="status" className="notice good"><p>{status}</p></div>}
+      <form className="card" onSubmit={(e) => void create(e)}>
+        <h2>New workspace</h2>
+        <div className="fields">
+          <label>Workspace name<input name="workspace" maxLength={100} required /></label>
+          <label>Email address<input name="email" type="email" autoComplete="off" required /></label>
+          <label>First password, at least 12 characters<input name="password" type="password" autoComplete="new-password" minLength={12} maxLength={128} required /></label>
+        </div>
+        <button className="btn primary" disabled={busy}>{busy ? "Working…" : "Create workspace"}</button>
+      </form>
+      {accounts.length > 0 ? (
+        <Scroll label="Workspaces">
+          <table>
+            <thead><tr><th scope="col">Workspace</th><th scope="col">Email</th><th scope="col" className="num">Questions</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {accounts.map((a) => (
+                <tr key={a.id}>
+                  <th scope="row">{a.workspace}</th><td>{a.email}</td><td className="num">{count(a.queries)}</td><td>{a.active ? "Active" : "Disabled"}</td>
+                  <td className="num"><button type="button" className="linkish" disabled={busy} aria-label={`${a.active ? "Disable" : "Enable"} ${a.workspace}`} onClick={() => (a.active ? setDisabling(a) : void act(() => toggleAccount(a.id, true), `${a.workspace} is enabled.`))}>{a.active ? "Disable" : "Enable"}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Scroll>
+      ) : <p>No workspaces yet.</p>}
+      {disabling && (
+        <Confirm title="Disable this workspace?" action="Disable" busy={busy} onClose={() => setDisabling(null)} onConfirm={() => void act(() => toggleAccount(disabling.id, false), `${disabling.workspace} is disabled.`)}>
+          <p><strong>{disabling.workspace}</strong> will be signed out at once and cannot sign in until you enable it. Its data is kept.</p>
+        </Confirm>
+      )}
+    </>
+  );
+}
+
+function Evaluation({ runs }: { runs: EvaluationRun[] }) {
+  return (
+    <>
+      <PageHead title="Retrieval evaluation" lede="How often the right passage is found. This does not measure whether answers are correct." />
+      {runs.length ? (
+        <>
+          <p className="muted">Compare runs only when the corpus and question count are the same.</p>
+          <Scroll label="Evaluation runs">
+            <table>
+              <thead><tr><th scope="col">Version</th><th scope="col" className="num">Recall@5</th><th scope="col">Corpus</th><th scope="col">Run</th><th scope="col" className="num">Questions</th><th scope="col" className="num">MRR</th><th scope="col" className="num">p95 latency</th></tr></thead>
+              <tbody>
+                {runs.map((r) => (
+                  <tr key={r.run_id}><th scope="row">{r.version}</th><td className="num">{percent(r.recall_at_5)}</td><td>{corpus(r.track)}</td><td className="nowrap">{ran(r)}</td><td className="num">{r.num_examples}</td><td className="num">{Number(r.mrr).toFixed(4)}</td><td className="num">{r.p95_latency_ms} ms</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </Scroll>
+        </>
+      ) : <section className="empty"><h2>No runs recorded</h2><p>Run <code>evaluation/experiments/runner.py</code> to add one.</p></section>}
+    </>
+  );
+}
+
+function Overview({ summary, runs, onView }: { summary: AdminOverview; runs: EvaluationRun[]; onView: (v: View) => void }) {
+  const latest = runs.find((r) => r.version === "V4");
+  return (
+    <>
+      <PageHead title="Overview" />
+      {summary.pending_review > 0 && (
+        <div className="notice">
+          <p><strong>{count(summary.pending_review)} {summary.pending_review === 1 ? "figure is" : "figures are"} waiting for review.</strong> Answers do not use {summary.pending_review === 1 ? "it" : "them"} yet.</p>
+          <button type="button" className="btn small" onClick={() => onView("review")}>Review figures</button>
+        </div>
+      )}
+      <dl className="stats">
+        <div><dt>Documents</dt><dd>{count(summary.document_count)}</dd></div>
+        <div><dt>Searchable passages</dt><dd>{count(summary.chunk_count)}</dd></div>
+        <div><dt>Stored figures</dt><dd>{count(summary.fact_count)}</dd></div>
+      </dl>
+      <div className="home-grid">
+        <section aria-labelledby="config">
+          <h2 id="config">Configuration</h2>
+          <dl className="pairs">
+            <dt>Retrieval</dt><dd>{summary.retrieval}</dd>
+            <dt>LangGraph</dt><dd>{summary.langgraph_enabled ? "On" : "Off"}</dd>
+            <dt>Operator key</dt><dd>{summary.operator_key_required ? "Required" : "Not set. Anyone who can reach this service can use the console."}</dd>
+            <dt>Access</dt><dd>{summary.saas_mode ? "Separate customer workspaces" : summary.public_demo ? "Public, read only" : "Single private workspace"}</dd>
+          </dl>
+        </section>
+        <section aria-labelledby="latest">
+          <h2 id="latest">Latest retrieval run</h2>
+          {latest ? (
+            <><p className="key"><b>{percent(latest.recall_at_5)}</b><span>Recall@5: how often the right passage is among the first five. {latest.num_examples} questions, {corpus(latest.track)}. {ran(latest)}</span></p><button type="button" className="linkish" onClick={() => onView("evaluation")}>See every run</button></>
+          ) : <p className="muted">No run is recorded for the current version.</p>}
+        </section>
+      </div>
+    </>
+  );
+}
+
 export default function AdminPage() {
-  const [pendingFacts,setPendingFacts]=useState<PendingFact[]>([]);
-  const [reviewing,setReviewing]=useState(false);
-  const [accounts,setAccounts]=useState<Account[]>([]);
-  const [email,setEmail]=useState("");
-  const [workspace,setWorkspace]=useState("");
-  const [password,setPassword]=useState("");
-  const [accountBusy,setAccountBusy]=useState(false);
-  const [tab,setTab]=useState<Tab>("overview");
-  const [key,setKey]=useState("");
-  const [summary,setSummary]=useState<AdminOverview|null>(null);
-  const [docs,setDocs]=useState<DocumentMetadata[]>([]);
-  const [results,setResults]=useState<Array<Record<string,unknown>>>([]);
-  const [error,setError]=useState("");
-  const [status,setStatus]=useState("");
-  const [loading,setLoading]=useState(true);
-  const [uploading,setUploading]=useState(false);
-  const [file,setFile]=useState<File|null>(null);
-  const [company,setCompany]=useState("");
-  const [year,setYear]=useState("FY2026");
-  const [basis,setBasis]=useState("consolidated");
-  const [currency,setCurrency]=useState("INR");
-  const [unit,setUnit]=useState("million");
-  const [search,setSearch]=useState("");
-  const [pendingDelete,setPendingDelete]=useState<DocumentMetadata|null>(null);
-  const [deleteBusy,setDeleteBusy]=useState(false);
-  async function load(){setLoading(true);setError("");try{const overview=await fetchAdminOverview();setSummary(overview);if(overview.saas_mode)setAccounts(await fetchAccounts());const [documents,benchmarks]=await Promise.all([fetchDocuments(true),fetchEvaluationResults()]);setDocs(documents);setResults(benchmarks.results);setPendingFacts(await fetchPendingFacts());}catch(e){setSummary(null);setDocs([]);setResults([]);setError(e instanceof Error?e.message:"Operator service unavailable");}finally{setLoading(false);}}
-  useEffect(()=>{void load();},[]);
-  async function upload(e:React.FormEvent){e.preventDefault();if(!file){setError("Choose a PDF file.");return;}setUploading(true);setError("");setStatus("");try{const form=new FormData();form.append("file",file);form.append("company",company);form.append("fiscal_year",year);form.append("reporting_basis",basis);form.append("currency",currency);form.append("scale_unit",unit);const result=await uploadDocument(form);setStatus(`Indexed ${result.filename}: ${result.page_count} pages. Extracted financial facts require review.`);setFile(null);await load();}catch(e){setError(e instanceof Error?e.message:"Upload failed");}finally{setUploading(false);}}
-  async function confirmDelete(){if(!pendingDelete)return;setDeleteBusy(true);setError("");try{await deleteDocument(pendingDelete.document_id);setStatus(`Removed ${pendingDelete.filename}.`);setPendingDelete(null);await load();}catch(e){setError(e instanceof Error?e.message:"Delete failed");setPendingDelete(null);}finally{setDeleteBusy(false);}}
-  async function provision(e:React.FormEvent){e.preventDefault();setAccountBusy(true);setError("");try{await createAccount(email,workspace,password);setEmail("");setWorkspace("");setPassword("");setStatus("Customer account created. Share the initial password securely.");setAccounts(await fetchAccounts());}catch(e){setError(e instanceof Error?e.message:"Account creation failed");}finally{setAccountBusy(false);}}
-  async function changeAccount(a:Account){if(!window.confirm(a.active?"Disable this account and revoke all sessions?":"Enable this account?"))return;try{await toggleAccount(a.id,!a.active);setAccounts(await fetchAccounts());}catch(e){setError(e instanceof Error?e.message:"Account update failed");}}
-  async function decideFact(f:PendingFact,approved:boolean){if(!window.confirm(approved?"Confirm you checked the original filing: metric, amount, year, basis, currency and scale.":"Reject this candidate? It will remain excluded from verified calculations."))return;setReviewing(true);setError("");try{await reviewFact(f.fact.fact_id,approved,approved);await load();setStatus(approved?"Fact approved.":"Candidate rejected.");}catch(e){setError(e instanceof Error?e.message:"Review failed");}finally{setReviewing(false);}}
-  const filtered=docs.filter(d=>`${d.company} ${d.fiscal_year} ${d.filename}`.toLowerCase().includes(search.toLowerCase()));
-  const newest=[...results].sort((a,b)=>String(b.run_id).slice(3).localeCompare(String(a.run_id).slice(3)));
-  const latest=newest.find(r=>r.version==="V4");
-  return <div className="product-shell admin-shell"><aside className="product-sidebar admin-sidebar"><div className="product-brand"><span className="brand-symbol"><i/><i/><i/></span><span>omnifex<span className="brand-ai">.ai</span><small>OPERATOR CONSOLE</small></span></div><div className="operator-tag"><span>◆</span> Operations</div><div className="nav-caption">MANAGEMENT</div><nav className="product-nav" aria-label="Operator navigation">{([["overview","◎","Overview"],["filings","▤","Corpus management"],["review","✓","Fact review"],["benchmarks","↗","Evaluation"]] as const).map(([id,icon,label])=><button key={id} className={tab===id?"selected":""} onClick={()=>setTab(id)}><span className="nav-icon">{icon}</span>{label}</button>)}{summary?.saas_mode&&<button className={tab==="accounts"?"selected":""} onClick={()=>setTab("accounts")}>Customer accounts</button>}</nav><div className="operator-bottom"><a href={customerUrl}>← Customer workspace</a><button onClick={()=>{setAdminKey("");setSummary(null);setDocs([]);setResults([]);setKey("");void load();}}>Clear operator key</button><p>Separate operator credential required when configured.</p></div></aside><div className="product-body"><header className="product-header"><div className="crumb"><span>Operations</span><span>/</span><strong>{tab==="overview"?"Overview":tab==="filings"?"Corpus management":tab==="accounts"?"Customer accounts":tab==="review"?"Fact review":"Evaluation"}</strong></div><div className="header-right"><span className={`connection ${summary?"connected":"disconnected"}`}><i/>{summary?"Connected":"Restricted / offline"}</span><button className="header-key" onClick={()=>void load()}>Refresh</button></div></header><main className="product-main admin-main">
-    {!summary?<div className="operator-login"><div className="operator-lock">◆</div><h1>Operator access</h1><p>Connect to the administrative API using the separate operator credential. The customer-facing workspace is unaffected.</p>{error&&<div role="alert" className="product-alert">{error}</div>}<form onSubmit={e=>{e.preventDefault();setAdminKey(key);setKey("");void load();}}><label htmlFor="operator-key">Operator access key</label><input id="operator-key" type="password" autoComplete="off" value={key} onChange={e=>setKey(e.target.value)} placeholder="Enter operator key"/><button className="product-primary" disabled={loading}>{loading?"Connecting…":"Connect operator console"}</button></form><a href={customerUrl}>Return to research workspace</a></div>:<>
-    <div className="section-title"><div><div className="nav-caption">SYSTEM OPERATIONS</div><h1>{tab==="overview"?"Research operations":tab==="filings"?"Manage source corpus":tab==="accounts"?"Customer accounts":tab==="review"?"Review financial facts":"Retrieval evaluation"}</h1><p>{tab==="overview"?"Monitor research data, review readiness and runtime configuration.":tab==="filings"?"Index authorized documents and manage corpus records.":tab==="accounts"?"Provision and manage independent private workspaces.":tab==="review"?"Review extracted values against the original filings.":"Inspect recorded experiments separately from the customer experience."}</p></div><button className="secondary-button" onClick={()=>void load()} disabled={loading}>{loading?"Refreshing…":"Refresh data"}</button></div>
-    {error&&<div role="alert" className="product-alert">{error}</div>}{status&&<div className="admin-success" role="status">{status}</div>}
-    {tab==="overview"&&<><div className="admin-kpis">{[["Document records",summary.document_count,"Source corpus"],["Evidence chunks",summary.chunk_count,"Indexed passages"],["Structured facts",summary.fact_count,"Financial values"],["Pending review",summary.pending_review,"Unverified extraction"]].map(([label,n,sub])=><div className="admin-kpi" key={String(label)}><span>{label}</span><strong>{Number(n).toLocaleString("en-IN")}</strong><small>{sub}</small></div>)}</div><div className="admin-overview-grid"><section className="product-table-card"><h2>Engine configuration</h2><div className="engine-row"><span>Retrieval strategy</span><b>{summary.retrieval}</b></div><div className="engine-row"><span>LangGraph</span><b>{summary.langgraph_enabled?"Enabled":"Disabled"}</b></div><div className="engine-row"><span>Operator key</span><b>{summary.operator_key_required?"Required":"Local development"}</b></div><div className="engine-row"><span>Public demo</span><b>{summary.public_demo?"Read-only":"Private / local"}</b></div></section><section className="product-table-card"><h2>Latest V4 retrieval evaluation</h2>{latest?<><div className="admin-big-number">{(Number(latest.recall_at_5)*100).toFixed(2)}<small>%</small></div><p>Recall@5 · {String(latest.num_examples)} questions</p><p className="admin-muted">Extracted evidence-page evaluation. This is not financial answer accuracy.</p><button className="secondary-button" onClick={()=>setTab("benchmarks")}>Review all runs ↗</button></>:<p>No recorded V4 evaluation.</p>}</section></div><section className="product-table-card admin-recent"><div className="library-toolbar"><h2>Recently indexed documents</h2><button className="secondary-button" onClick={()=>setTab("filings")}>Manage corpus</button></div><div className="table-scroll"><table><thead><tr><th>Company</th><th>Filing</th><th>Period</th><th>Parser</th></tr></thead><tbody>{docs.slice(0,6).map(d=><tr key={d.document_id}><td><b>{d.company}</b></td><td>{d.filename}</td><td>{d.fiscal_year}</td><td>{d.parser_version}</td></tr>)}</tbody></table></div></section></>}
-    {tab==="filings"&&<><form className="product-table-card upload-panel" onSubmit={upload}><h2>Index a financial filing</h2><p>Metadata must match the original document. Uploaded financial figures are not automatically verified.</p><div className="upload-fields"><div className="field upload-file"><label htmlFor="file">PDF document</label><input id="file" type="file" accept="application/pdf,.pdf" onChange={e=>setFile(e.target.files?.[0]||null)} required/></div><div className="field"><label htmlFor="company">Company</label><input id="company" value={company} onChange={e=>setCompany(e.target.value)} required placeholder="Company name"/></div><div className="field"><label htmlFor="year">Fiscal year</label><input id="year" value={year} onChange={e=>setYear(e.target.value)} required/></div><div className="field"><label htmlFor="basis">Reporting basis</label><select id="basis" value={basis} onChange={e=>setBasis(e.target.value)}><option value="consolidated">Consolidated</option><option value="standalone">Standalone</option></select></div><div className="field"><label htmlFor="currency">Currency</label><input id="currency" value={currency} maxLength={3} onChange={e=>setCurrency(e.target.value.toUpperCase())} required/></div><div className="field"><label htmlFor="unit">Scale</label><select id="unit" value={unit} onChange={e=>setUnit(e.target.value)}>{["unit","thousand","lakh","million","crore","billion"].map(u=><option key={u}>{u}</option>)}</select></div></div><button className="product-primary" type="submit" disabled={uploading}>{uploading?"Parsing and indexing…":"Index document ↗"}</button></form><section className="product-table-card"><div className="library-toolbar"><h2>Corpus records ({filtered.length})</h2><input placeholder="Search filings…" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search corpus"/></div><div className="table-scroll"><table><thead><tr><th>Company / Filename</th><th>Period</th><th>Source</th><th>Basis</th><th>Actions</th></tr></thead><tbody>{filtered.map(d=><tr key={d.document_id}><td><b>{d.company}</b><small>{d.filename}</small><small>{d.sha256_checksum.slice(0,12)}</small></td><td>{d.fiscal_year}</td><td>{d.parser_version}</td><td>{d.reporting_basis}</td><td><button className="delete-button" onClick={()=>setPendingDelete(d)}>Remove</button></td></tr>)}</tbody></table></div></section></>}
-    {tab==="review"&&<section className="product-table-card"><h2>Pending candidates (up to 100)</h2><p>Approve only after checking the original filing. A source excerpt alone is not sufficient.</p>{pendingFacts.length===0?<p>No pending candidates.</p>:pendingFacts.map(f=><article key={f.fact.fact_id} className="fact-review"><div><b>{f.fact.company} · {f.fact.fiscal_year} · {f.fact.metric.replaceAll("_"," ")}</b><p>{f.fact.value} {f.fact.currency} {f.fact.scale_unit} · {f.fact.reporting_basis}</p><small>{f.fact.evidence_id} · PDF page index {f.source?.pdf_page_index??"unavailable"}</small></div><pre>{f.source?.text??"Source unavailable"}</pre><div className="delete-actions"><button className="secondary-button" disabled={reviewing} onClick={()=>void decideFact(f,false)}>Reject</button><button className="product-primary" disabled={reviewing||!f.source} onClick={()=>void decideFact(f,true)}>Approve after review</button></div></article>)}</section>}
-    {tab==="accounts"&&summary.saas_mode&&<><form className="product-table-card private-upload" onSubmit={provision}><h2>Create customer workspace</h2><div className="private-fields"><label>Workspace name<input required value={workspace} onChange={e=>setWorkspace(e.target.value)}/></label><label>Email<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Initial password<input type="password" autoComplete="new-password" required minLength={12} value={password} onChange={e=>setPassword(e.target.value)}/></label></div><button className="product-primary" disabled={accountBusy}>{accountBusy?"Creating…":"Create workspace"}</button></form><section className="product-table-card"><h2>Customer workspaces ({accounts.length})</h2><div className="table-scroll"><table><thead><tr><th>Workspace</th><th>Email</th><th>Research queries</th><th>Status</th><th>Access</th></tr></thead><tbody>{accounts.map(a=><tr key={a.id}><td><b>{a.workspace}</b></td><td>{a.email}</td><td>{a.queries}</td><td>{a.active?"Active":"Disabled"}</td><td><button className="secondary-button" onClick={()=>void changeAccount(a)}>{a.active?"Disable":"Enable"}</button></td></tr>)}</tbody></table></div></section></>}
-    {tab==="benchmarks"&&<section className="product-table-card"><h2>Recorded evaluation runs</h2><p>Runs may use different extraction and filtering protocols. Compare only matching tracks.</p><div className="table-scroll"><table><thead><tr><th>Version / run</th><th>Corpus track</th><th>Questions</th><th>Recall@5</th><th>MRR</th><th>p95 latency</th></tr></thead><tbody>{newest.map((r,i)=><tr key={i}><td><b>{String(r.version)}</b><small>{String(r.run_id)}</small></td><td>{String(r.track)}</td><td>{String(r.num_examples)}</td><td><div className="recall-cell"><b>{(Number(r.recall_at_5)*100).toFixed(2)}%</b><div className="recall-track"><i style={{width:`${Math.min(100,Number(r.recall_at_5)*100)}%`}}/></div></div></td><td>{Number(r.mrr).toFixed(4)}</td><td>{String(r.p95_latency_ms)} ms</td></tr>)}</tbody></table></div>{!newest.length&&<p>No evaluation runs found.</p>}</section>}
-    </>}
-    </main></div>{pendingDelete&&<div className="product-overlay" onClick={()=>!deleteBusy&&setPendingDelete(null)}><section className="product-dialog" onClick={e=>e.stopPropagation()}><div className="dialog-header"><h2>Remove filing?</h2><button onClick={()=>setPendingDelete(null)} aria-label="Cancel">×</button></div><p>This removes the indexed document, its evidence, associated facts and saved research snapshots. This cannot be undone from the console.</p><p><strong>{pendingDelete.filename}</strong></p><div className="delete-actions"><button className="secondary-button" onClick={()=>setPendingDelete(null)}>Cancel</button><button className="delete-button" disabled={deleteBusy} onClick={()=>void confirmDelete()}>{deleteBusy?"Removing…":"Remove filing"}</button></div></section></div>}</div>;
+  const [view, go] = useView(VIEWS);
+  const [summary, setSummary] = useState<AdminOverview | null>(null);
+  const [data, setData] = useState<Data>(EMPTY);
+  const [gate, setGate] = useState<ApiError | null>(null);
+  const [problems, setProblems] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const overview = await fetchAdminOverview();
+      // Only the overview decides access. A part that fails keeps its last data and says so.
+      const [docs, runs, pending, accounts] = await Promise.allSettled([
+        fetchDocuments(true), fetchEvaluationResults(), fetchPendingFacts(), overview.saas_mode ? fetchAccounts() : Promise.resolve([]),
+      ]);
+      const failed = Object.entries({ filings: docs, "evaluation runs": runs, "figures to review": pending, workspaces: accounts })
+        .flatMap(([name, r]) => (r.status === "rejected" ? [`Could not load ${name}. ${messageOf(r.reason)}`] : []));
+      setData((old) => ({
+        docs: docs.status === "fulfilled" ? docs.value : old.docs,
+        runs: runs.status === "fulfilled" ? [...runs.value.results].sort((a, b) => b.run_id.slice(3).localeCompare(a.run_id.slice(3))) : old.runs,
+        pending: pending.status === "fulfilled" ? pending.value : old.pending,
+        accounts: accounts.status === "fulfilled" ? accounts.value : old.accounts,
+      }));
+      setProblems(failed);
+      setSummary(overview);
+      setGate(null);
+    } catch (e) {
+      const error = e instanceof ApiError ? e : new ApiError(messageOf(e), 500);
+      if (error.status === 401 || error.status === 403) { setSummary(null); setData(EMPTY); }
+      setGate(error);
+      setProblems([error.message]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  if (!summary) return loading && !gate ? <main className="gate"><p role="status">Connecting…</p></main> : <Gate error={gate} busy={loading} onKey={(key) => { if (key) setAdminKey(key); void load(); }} />;
+
+  const shown = view === "accounts" && !summary.saas_mode ? "overview" : view;
+  return (
+    <Shell
+      note="Operator console" view={shown} onView={go}
+      nav={[
+        { id: "overview", label: "Overview" }, { id: "filings", label: "Library", count: summary.document_count },
+        { id: "review", label: "Review", count: summary.pending_review }, { id: "evaluation", label: "Evaluation" },
+        ...(summary.saas_mode ? [{ id: "accounts" as const, label: "Workspaces", count: data.accounts.length }] : []),
+      ]}
+      foot={
+        <>
+          <button type="button" className="side-link" disabled={loading} onClick={() => void load()}>{loading ? "Refreshing…" : "Refresh"}</button>
+          {summary.operator_key_required && <button type="button" className="side-link" onClick={() => { setAdminKey(""); setSummary(null); setData(EMPTY); setGate(null); void load(); }}>Forget operator key</button>}
+          <a className="side-link" href={customerUrl}>Open the workspace</a>
+        </>
+      }
+    >
+      {problems.map((p) => <Alert key={p} onRetry={() => void load()}>{p}</Alert>)}
+      {shown === "overview" && <Overview summary={summary} runs={data.runs} onView={go} />}
+      {shown === "filings" && <Filings docs={data.docs} loading={loading && !data.docs.length} operator canEdit onChanged={load} />}
+      {shown === "review" && <Review pending={data.pending} total={summary.pending_review} onDone={load} />}
+      {shown === "evaluation" && <Evaluation runs={data.runs} />}
+      {shown === "accounts" && <Accounts accounts={data.accounts} onDone={load} />}
+    </Shell>
+  );
 }

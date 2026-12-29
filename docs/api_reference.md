@@ -27,8 +27,9 @@ Omnifex AI supports three runtime modes controlled by environment variables: **L
 - `403 Forbidden` — Operator console disabled, missing/invalid `X-Admin-Key`, or personal workspace required.
 - `404 Not Found` — Missing document, research run, evidence chunk, account, or pending fact; or account mode disabled / history disabled in public demo.
 - `409 Conflict` — Duplicate PDF checksum or existing account email.
-- `422 Unprocessable Entity` — Invalid company/`FY####`/currency/scale, unparseable PDF, or approving a fact without `source_checked: true` and matching provenance.
-- `429 Too Many Requests` — Per-IP sliding-window rate limit exceeded (`Retry-After` header) **or** both concurrent query slots busy (`BoundedSemaphore(2)`).
+- `422 Unprocessable Entity` — Invalid request body, company/`FY####`/currency/scale, unparseable PDF, or approving a fact without `source_checked: true` and matching provenance.
+- `429 Too Many Requests` — Per-IP sliding-window rate limit exceeded (`Retry-After` header) **or** both concurrent query slots still busy after a 3 second wait (`BoundedSemaphore(2)`). Requests that fail authentication count towards the limit.
+- `503 Service Unavailable` — The database is busy (`Retry-After` header).
 
 ---
 
@@ -56,8 +57,22 @@ Executes the research pipeline (`V1`–`V4`) with bounded concurrency (`2` slots
 
 Key response fields: `research_id`, `version`, `intent`, `subqueries`, `answer`, `verification_label` (`supported` | `conflicting` | `insufficient` | `noncomparable`), `verification_findings`, `citations`, `calculations`, `retry_count`, `abstained`, `warnings`, `latency_ms`.
 
+`facts` lists every verified figure used in the answer, once each, in the order it was used. A question with several metrics lists them all. Each item has `fact_id`, `company`, `fiscal_year`, `metric`, `value`, `currency`, `scale_unit`, `reporting_basis`, `evidence_id`, `pdf_page_index`, `printed_page` and `notes`. When `abstained` is true it holds only the figures that were found, and can be empty.
+
+When `abstained` is true, the first line of `answer` is the reason: the filing is not in the library, the figure is not on record, it was read but not yet approved, or it does not agree with its source. The lines after it repeat the figures that were found.
+
+**How a question is read**
+
+- A figure is `supported` only when every word was understood. Otherwise `abstained` is true and `answer` names the words that were not, for example `'deferred'` or a company that is not in the library. Passages are still returned in `citations`.
+- Years can be written `FY2026`, `FY26`, `FY'26`, `fiscal 2026`, `2026`, `FY2022-2026` or `FY2022 to FY2026`. "The last 3 years" and "since 2022" end at the latest year on record; growth over the last N years is measured from the year before them. `FY2025-26` means the single fiscal year FY2026, and a warning says so. Quarters and half years are declined.
+- With no year, the latest fiscal year is used. Growth then compares the latest two years. CAGR covers every year on record.
+- Company names match in any case. Tickers must be in capitals, because `NOW` and `COST` are also words.
+- `companies` accepts names or tickers. If the question names a company or year that `companies` or `fiscal_years` leaves out, the answer abstains.
+- An amount asked for "in crore", "in lakh crore", "in million" or another unit is still returned as filed. The same amount in the unit asked for is given in `warnings`, as is a change between two years. The web app shows the unit asked for first and the filed amount under it.
+- Currencies are never converted. Debt to equity is declined when equity is negative.
+
 ### `POST /api/research/compare`
-Side-by-side comparison across companies/years/metrics using only **deduplicated, source-verified facts** (`fact_matches_source`). Missing cells are returned as `null` and listed in `missing_data`. Mixed currencies emit a warning instead of converting silently.
+Side-by-side comparison across companies/years/metrics using only **deduplicated, source-verified facts** (`fact_matches_source`). Missing cells are returned as `null` and listed in `missing_data`; `missing_reasons` says in plain sentences why they are missing (no filing, not checked yet, or not on record). Mixed currencies emit a warning instead of converting silently. `companies` accepts names or tickers and is returned as sent. `fiscal_years` accepts the same forms as a question and is returned as `FY####` without repeats.
 
 ### `GET /api/research/runs`
 Lists saved research runs inside the authenticated customer's personal workspace (**SaaS mode only**; returns `403` otherwise).
@@ -105,10 +120,12 @@ All require `ENABLE_ADMIN_ENDPOINTS=true` and valid `X-Admin-Key` (when configur
 | `GET` | `/api/admin/accounts` | Lists provisioned customer accounts (metadata & query counts only). |
 | `POST` | `/api/admin/accounts` | Creates a new customer workspace (`{ email, workspace, password }` with `min_length=12`); optionally seeds from curated `SAAS_SEED_DB` (documents/chunks/facts only — zero research history). |
 | `PATCH` | `/api/admin/accounts/{account_id}` | Enables/disables an account (`{ active: bool }`); disabling immediately revokes all sessions. |
-| `GET` | `/api/admin/facts/pending` | Lists up to 100 pending `regex_extracted` facts alongside their source chunk. |
+| `GET` | `/api/admin/facts/pending` | Lists up to 100 pending `regex_extracted` facts alongside their source chunk, the name of the file and whether the original PDF is stored (`original_stored`). |
 | `POST` | `/api/admin/facts/{fact_id}/review` | Approves (`{ approved: true, source_checked: true }`) or rejects (`{ approved: false }`) a pending fact. Approval re-checks `fact_matches_source`. |
+| `POST` | `/api/admin/facts/{fact_id}/restore` | Undoes an approval or a rejection. The fact is pending again and answers stop using it. |
+| `GET` | `/api/admin/documents/{document_id}/file` | Returns the stored original PDF, for checking a pending fact. 404 when no file is stored, for example for SEC XBRL records. |
 | `POST` | `/api/evaluation/run` | Placeholder instructing operators to run `evaluation/experiments/runner.py` offline. |
-| `GET` | `/api/evaluation/results` | Returns recorded JSON files from `evaluation/results/`. |
+| `GET` | `/api/evaluation/results` | Returns the scores of each run recorded in `evaluation/results/`. The answers to single questions (`records`) stay in the files. |
 
 ---
 
@@ -128,7 +145,7 @@ Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/research/query" `
 
 # Public edition API (`web/`)
 
-Served by the Cloudflare Worker at <https://omnifex.saurabhp0402.workers.dev>. No key is needed. Source: `web/worker/index.ts` and `web/worker/mcp.ts`. Types: `web/shared/types.ts`.
+Served by the Cloudflare Worker at <https://finance.omnifex.in>. No key is needed. Source: `web/worker/index.ts` and `web/worker/mcp.ts`. Types: `web/shared/types.ts`.
 
 Every error is JSON: `{"error": "message"}`.
 

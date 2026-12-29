@@ -130,7 +130,7 @@ Run from `web/` with `npm test`, and from the repository root with `python -m py
 
 | Suite | What it checks |
 |---|---|
-| Question set (`web/test/questions.ts`, `reviewed.tsv`) | Over 900 questions with their expected plan or refusal, run on the real data |
+| Question set (`web/test/questions.ts`, `reviewed.tsv`) | Over 1,000 questions with their expected plan or refusal, run on the real data |
 | Unknown-word property | Adding a random unknown word to a question never gives a verified answer |
 | Round trip | A suggested question is read back as the plan it came from |
 | Suggestions | Every suggestion shown with a declined answer can itself be answered |

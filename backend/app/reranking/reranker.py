@@ -14,59 +14,20 @@ from collections import Counter
 from app.retrieval.bm25 import tokenize
 from app.schemas.documents import ChunkEvidence
 
-_STOPWORDS = frozenset(
-    {
-        "a",
-        "an",
-        "and",
-        "are",
-        "as",
-        "at",
-        "be",
-        "by",
-        "did",
-        "do",
-        "does",
-        "for",
-        "from",
-        "give",
-        "has",
-        "have",
-        "how",
-        "in",
-        "is",
-        "it",
-        "its",
-        "much",
-        "of",
-        "on",
-        "or",
-        "per",
-        "please",
-        "provide",
-        "relying",
-        "response",
-        "shown",
-        "that",
-        "the",
-        "their",
-        "this",
-        "to",
-        "using",
-        "was",
-        "were",
-        "what",
-        "which",
-        "who",
-        "with",
-        "year",
-        "years",
-    }
-)
+# The tokenizer already leaves out filler words.
+_content_tokens = tokenize
 
 
-def _content_tokens(text: str) -> list[str]:
-    return [t for t in tokenize(text) if t not in _STOPWORDS]
+def drop_repeats(chunks: list[ChunkEvidence], top_k: int, alike: float = 0.7) -> list[ChunkEvidence]:
+    """The best passages, without one that mostly repeats a better one, as reports do from year to year."""
+    kept: list[tuple[set[str], ChunkEvidence]] = []
+    for chunk in chunks:
+        words = set(tokenize(chunk.text))
+        if all(len(words & seen) < alike * max(1, min(len(words), len(seen))) for seen, _ in kept):
+            kept.append((words, chunk))
+        if len(kept) == top_k:
+            break
+    return [chunk for _, chunk in kept]
 
 
 class LightweightReranker:

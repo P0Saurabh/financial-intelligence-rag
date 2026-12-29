@@ -6,6 +6,9 @@ export default defineConfig({
     name: "omnifex",
     entrypoint,
     compatibilityDate: "2026-12-01",
+    domains: ["finance.omnifex.in"],
+    // A custom domain turns the workers.dev address off unless this is set, and older links use it.
+    workersDev: true,
     assets: {
       // Every real route is a built HTML file, so a miss reaches the Worker and gets a real 404.
       notFoundHandling: "none",

@@ -40,8 +40,8 @@ function TwoAnswers() {
             return (
               <>
                 <p className="lede">
-                  {company.name} filed its {r.year} revenue twice
-                  {r.changePercent && <>, and the later figure is {r.changePercent.replace("-", "")}% {isNegative(r.changePercent) ? "lower" : "higher"}</>}.
+                  {company.name} has reported two different figures for its {r.year} revenue.
+                  {r.changePercent && <> The later one is {r.changePercent.replace("-", "")}% {isNegative(r.changePercent) ? "lower" : "higher"}.</>}
                 </p>
                 <ul className="duo">
                   {rows.map((row) => {
@@ -79,7 +79,7 @@ function Margins() {
     <section className="margins on-naples" aria-labelledby="margins-title">
       <div className="wrap" ref={reveal}>
         <h2 id="margins-title">How much of each sale is profit.</h2>
-        <p className="lede">Net margin in each company's latest filed year.</p>
+        <p className="lede">Net margin of ten well-known companies, each in its latest filed year.</p>
         <Loaded state={state} what="the margins">
           {({ rows }) => {
             const bars = CHART
@@ -115,7 +115,7 @@ function Margins() {
                     );
                   })}
                 </ul>
-                <p><Link className="more" to={`/compare?c=${bars.slice(0, 6).map((b) => b.row.company.ticker).join(",")}&m=net_margin`}>Compare the six highest over time</Link></p>
+                <p><Link className="more" to={`/compare?c=${bars.slice(0, 6).map((b) => b.row.company.ticker).join(",")}&m=net_margin`}>Compare the first six over time</Link></p>
               </>
             );
           }}

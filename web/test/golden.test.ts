@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerQuestion } from "../shared/engine/index.ts";
+import { answerQuestion, executePlan } from "../shared/engine/index.ts";
 import type { Answer, CorpusIndex } from "../shared/types.ts";
 import { companySuggestions, genericSuggestions } from "../shared/engine/analyze.ts";
 import { MEASURES } from "../shared/engine/measures.ts";
@@ -58,6 +58,29 @@ describe.skipIf(!hasRealData)("questions over the real data", () => {
       const values = answer.rows.map((r) => Number(r.value));
       // Unadjusted figures jump by the split factor between neighbouring years.
       for (let i = 1; i < values.length; i++) expect(values[i - 1]! / values[i]!).toBeLessThan(3.5);
+    }
+  });
+
+  // Every company's own figures are the reference, so a shortcut in the ranking cannot hide a winner.
+  it("ranks the same winners as working through every company", async () => {
+    const { growthOf, pointOf } = await import("../shared/engine/index.ts");
+    const index = readData<CorpusIndex>("index.json");
+    const files = await Promise.all(index.companies.map(async (c) => (await realCorpus.company(c.ticker))!));
+    for (const measure of ["revenue", "eps_diluted", "diluted_shares", "return_on_equity", "current_ratio"] as const) {
+      for (const rankBy of ["value", "growth"] as const) for (const year of [2018, 2021, 2024]) {
+        const { unit } = MEASURES[measure];
+        const best = Math.max(...files.flatMap((f) => {
+          const [from, to] = [`FY${year - 1}`, `FY${year}`];
+          if (!f.years[to] || (rankBy === "value" && unit !== "ratio" && unit !== "percent" && unit !== "shares" && f.currency !== "USD")) return [];
+          if (rankBy === "value") return pointOf(f, measure, to).value ?? [];
+          if (!f.years[from]) return [];
+          const g = growthOf(f, measure, from, to);
+          if (g.from.value === null || g.to.value === null) return [];
+          return unit === "ratio" || unit === "percent" ? Number(g.to.value) - Number(g.from.value) : g.percent ?? [];
+        }).map(Number));
+        const answer = await executePlan({ op: "rank", measure, rankBy, direction: "desc", tickers: [], years: [`FY${year}`] }, realCorpus, "test");
+        expect(Number(answer.rows[0]!.value), `${measure} ${rankBy} ${year}`).toBeCloseTo(best, 1);
+      }
     }
   });
 
@@ -128,4 +151,11 @@ describe.skipIf(!hasRealData)("questions over the real data", () => {
       checkShape(await answerQuestion(`which companies are growing ${measure.label} fastest`, realCorpus));
     }
   });
+});
+
+it("does not suggest the year a question ruled out", async () => {
+  for (const q of ["Google revenue before 2015", "apple revenue except 2020"]) {
+    const { suggestions } = await answerQuestion(q, realCorpus);
+    expect(suggestions.join(), q).not.toMatch(/2015|2020/);
+  }
 });

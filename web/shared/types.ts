@@ -94,12 +94,15 @@ export interface CalcTrace {
   formula: string; // "net profit ÷ revenue × 100"
   substituted: string; // "112,010,000,000 ÷ 416,161,000,000 × 100"
   result: string; // decimal string
-  unit: "percent" | "ratio" | "money" | "per_share" | "shares";
+  /** "points" is a change between two percentages. */
+  unit: "percent" | "points" | "ratio" | "money" | "per_share" | "shares";
   currency?: string;
   inputs: string[]; // citation ids
 }
 
 export interface ResultRow {
+  /** The earlier year, when the value is a change between two years. */
+  fromYear?: string;
   ticker: string; company: string; year: string; periodEnd: string;
   value: string | null;
   unit: CalcTrace["unit"];
@@ -121,6 +124,8 @@ export interface Answer {
   calculations: CalcTrace[];
   citations: Citation[];
   warnings: string[];
+  /** The warnings that only say how the question was read. */
+  notes?: string[];
   suggestions: string[]; // runnable questions
   elapsedMs: number;
 }

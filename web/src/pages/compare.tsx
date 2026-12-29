@@ -1,8 +1,7 @@
-import { MEASURES, pointOf, type Measure, type Point } from "../lib/engine.ts";
+import { MEASURES, breaksFor, inSentence, pointOf, type Measure, type Point } from "../lib/engine.ts";
 import type { CompanyFile, CorpusIndex } from "../../shared/types.ts";
 import { LineChart } from "../components/charts.tsx";
-import { Fig } from "../components/source.tsx";
-import { breaksFor } from "../lib/comparable.ts";
+import { Fig, figureSource, missing } from "../components/source.tsx";
 import { CopyButton, Loaded, MeasureSelect, PageHead, Scroll } from "../components/ui.tsx";
 import { corpus, useAsync } from "../lib/data.ts";
 import { PAGES } from "../lib/meta.ts";
@@ -25,11 +24,15 @@ function Results({ files, choice }: { files: CompanyFile[]; choice: Choice }) {
   const { measure } = choice;
   const info = MEASURES[measure];
   const all = [...new Set(files.flatMap((f) => Object.keys(f.years)))].sort();
-  const to = all.includes(choice.to) ? choice.to : all.at(-1) ?? "";
+  const newest = (f: CompanyFile) => Object.keys(f.years).sort().at(-1) ?? "";
+  // The latest year that every company has filed, so the lines end together.
+  const shared = files.map(newest).sort()[0];
+  const to = all.includes(choice.to) ? choice.to : shared ?? "";
   const from = all.includes(choice.from) && choice.from <= to ? choice.from : all.filter((y) => y <= to).at(-6) ?? all[0] ?? "";
   const years = all.filter((y) => y >= from && y <= to);
   const table: { f: CompanyFile; points: Point[] }[] = files.map((f) => ({ f, points: years.map((y) => pointOf(f, measure, y)) }));
   const currencies = [...new Set(files.map((f) => f.currency))];
+  const pending = files.filter((f) => newest(f) < to);
   const mixed = currencies.length > 1 && (info.unit === "money" || info.unit === "per_share");
 
   const yearSelect = (label: string, value: string, set: (v: string) => void) => (
@@ -57,7 +60,7 @@ function Results({ files, choice }: { files: CompanyFile[]; choice: Choice }) {
             {(["net_margin", "operating_margin", "return_on_equity"] as const).map((m, i) => (
               <span key={m}>
                 {i > 0 && ", "}
-                <button type="button" className="linkish" onClick={() => write({ ...choice, measure: m })}>{MEASURES[m].label.toLowerCase()}</button>
+                <button type="button" className="linkish" onClick={() => write({ ...choice, measure: m })}>{inSentence(m)}</button>
               </span>
             ))}
             . The table below shows each amount in its own currency.
@@ -67,7 +70,7 @@ function Results({ files, choice }: { files: CompanyFile[]; choice: Choice }) {
         <LineChart
           title={`${info.label}, ${from} to ${to}`}
           years={years}
-          series={table.map(({ f, points }) => ({ key: f.ticker, label: f.ticker, values: points.map((p) => p.value), breaks: breaksFor(f, measure, years) }))}
+          series={table.map(({ f, points }) => ({ key: f.ticker, label: f.ticker, values: points.map((p) => p.value), breaks: breaksFor(f, measure, years), source: (year) => figureSource(f.ticker, measure, year), absent: (year) => missing(pointOf(f, measure, year)) }))}
           unit={info.unit}
           currency={currencies[0]}
         />
@@ -91,7 +94,7 @@ function Results({ files, choice }: { files: CompanyFile[]; choice: Choice }) {
                 </th>
                 {points.map((p) => (
                   <td className="num" key={p.year}>
-                    <Fig value={p.value} unit={info.unit} currency={f.currency} label={`Source for ${f.name} ${info.label.toLowerCase()} ${p.year}`} source={{ title: `${f.name}, ${info.label.toLowerCase()}, ${p.year}`, citations: p.citations, trace: p.trace, note: p.note }} />
+                    <Fig value={p.value} unit={info.unit} currency={f.currency} label={`Source for ${f.name} ${inSentence(measure)} ${p.year}`} missing={p.year > newest(f) ? "not yet filed" : missing(p)} source={figureSource(f.ticker, measure, p.year)} />
                   </td>
                 ))}
               </tr>
@@ -99,7 +102,10 @@ function Results({ files, choice }: { files: CompanyFile[]; choice: Choice }) {
           </tbody>
         </table>
       </Scroll>
-      <p className="muted">Each company's fiscal year ends on its own date. Open a tick to see the period.</p>
+      <p className="muted">
+        Each company's fiscal year ends on its own date. Open a tick to see the period.
+        {pending.length > 0 && ` ${pending.map((f) => f.name).join(" and ")} ${pending.length === 1 ? "has" : "have"} not yet filed ${to}.`}
+      </p>
       <p className="actions">
         <button
           type="button" className="btn"
@@ -138,7 +144,13 @@ function Picker({ index }: { index: CorpusIndex }) {
           <li key={t} className={`s${i + 1}`}>
             <i className="swatch" aria-hidden="true" />
             {known.get(t)!.name} ({t})
-            <button type="button" className="linkish" aria-label={`Remove ${known.get(t)!.name}`} onClick={() => write({ ...choice, tickers: tickers.filter((x) => x !== t) })}>Remove</button>
+            <button type="button" className="linkish" aria-label={`Remove ${known.get(t)!.name}`} onClick={(e) => {
+              // The button goes with its company, so focus moves to the next one, or to the list to add from.
+              const item = e.currentTarget.closest("li")!;
+              const next = (item.nextElementSibling ?? item.previousElementSibling)?.querySelector("button") ?? item.closest(".compare")!.querySelector("select");
+              write({ ...choice, tickers: tickers.filter((x) => x !== t) });
+              next?.focus();
+            }}>Remove</button>
           </li>
         ))}
       </ul>

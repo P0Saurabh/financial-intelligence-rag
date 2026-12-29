@@ -207,6 +207,18 @@ def calc_debt_to_equity(debt: FinancialFact, equity: FinancialFact) -> Calculati
             error="Zero denominator: total equity is 0.",
             comparable=False,
         )
+    if eq_val < 0:
+        return CalculationTrace(
+            formula_name="debt_to_equity",
+            expression="total_debt / total_equity",
+            unit="ratio",
+            operands=[
+                _to_operand("total_debt", debt, debt_val, unit),
+                _to_operand("total_equity", equity, eq_val, unit),
+            ],
+            error="Total equity is negative, so the ratio has no meaning.",
+            comparable=False,
+        )
     ratio = debt_val / eq_val
     return CalculationTrace(
         formula_name="debt_to_equity",
