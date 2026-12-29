@@ -150,7 +150,7 @@ did Apple not grow revenue in 2023	decline
 which companies do not pay dividends	decline
 which company pays the lowest dividend	rank dividends_paid - - asc
 who has the least debt	rank long_term_debt - - asc
-which tech companies have the highest margin	decline
+which tech companies have the highest margin	rank net_margin - - desc in=tech
 which companies had negative revenue growth	decline
 which companies shrank	decline
 which company grew the most	rank revenue - - growth desc
@@ -184,7 +184,7 @@ which chip company outside the US has the highest margin	decline
 which software company has the lowest debt to equity	rank debt_to_equity - - asc in=Software_&_Internet
 top insurers by revenue	decline
 largest streaming company by revenue	decline
-top AI companies by revenue	decline
+top AI companies by revenue	rank revenue - - desc in=ai
 top media companies by profit	decline
 top cloud companies by revenue	decline
 biggest companies in india by revenue	decline
@@ -799,8 +799,8 @@ bank revenue	rank revenue - - desc in=banks
 banks net margin	rank net_margin - - desc in=banks
 semiconductor revenue	rank revenue - - desc in=semiconductors
 software companies revenue growth	rank revenue - - growth desc in=Software_&_Internet
-retailers	decline
-show me banks	decline
+retailers	rank revenue - - desc in=retailers
+show me banks	rank revenue - - desc in=banks
 healthcare companies with the lowest margin in FY2023	rank net_margin - 2023 asc in=Healthcare
 tell me about Apple	value revenue AAPL -
 tell me about Apple's debt	value long_term_debt AAPL -
@@ -870,3 +870,27 @@ Chase cash	value cash JPM -
 did apple grow faster than microsoft	compare revenue AAPL,MSFT - growth
 did apple grow faster than rivian	decline
 googles r and d spending	value rd_expense GOOGL -
+top ai companies	rank revenue - - desc in=ai
+AI companies	rank revenue - - desc in=ai
+which companies are in AI	rank revenue - - desc in=ai
+which AI company has the highest net margin	rank net_margin - - desc in=ai
+fastest growing AI companies	rank revenue - - growth desc in=ai
+top 5 artificial intelligence companies by profit	rank net_profit - - desc n=5 in=ai
+AI companies revenue growth FY2024	rank revenue - 2024 growth desc in=ai
+generative AI companies by revenue	rank revenue - - desc in=ai
+best AI company	decline
+AI revenue	decline
+Nvidia AI revenue	decline
+revenue from AI	decline
+who spends the most on AI	decline
+highest AI revenue	decline
+is nvidia an ai company	decline
+should i buy ai stocks	decline
+AI companies with falling revenue	decline
+OpenAI revenue	decline
+tech companies by net margin	rank net_margin - - desc in=tech
+top tech companies	rank revenue - - desc in=tech
+top banks	rank revenue - - desc in=banks
+software companies	rank revenue - - desc in=Software_&_Internet
+best bank	decline
+top companies	decline

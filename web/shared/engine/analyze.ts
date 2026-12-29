@@ -8,7 +8,7 @@ import { MEASURES, inSentence } from "./measures.ts";
 import { shortName, yearNumber } from "./calc.ts";
 import { monthName } from "./format.ts";
 import { isWordToken, summaryOf, tokenize, type Token } from "./text.ts";
-import { correct, groupInfo, match, type Entry, type Span } from "./lexicon.ts";
+import { correct, groupInfo, inGroup, match, type Entry, type Span } from "./lexicon.ts";
 import { readPeriods } from "./periods.ts";
 import { questionFor } from "./question.ts";
 
@@ -114,7 +114,7 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
   const helpful = () => {
     if (tickers[0]) return companySuggestions(index, tickers[0]);
     // What was understood of a question about many companies makes a better suggestion than a stock one.
-    const sector = of("group")[0]?.entry.group;
+    const sector = of("group")[0]?.entry.group ?? of("absent")[0]?.entry.group;
     const wanted = of("measure")[0]?.entry.measure;
     if (!sector && !wanted) return genericSuggestions(index);
     const plan: Plan = { op: "rank", measure: wanted ?? "revenue", tickers: [], years: [], rankBy: "value", direction: "desc", ...(sector ? { sector } : {}) };
@@ -259,7 +259,9 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     (ranks.length > 0 || speed !== undefined || (groups.length > 0 && !overview) || linked("which", "who").length > 0);
 
   const misplaced = (s: Span) => decline(`${quote(tokens[s.from]!)} was not understood here, so this was not answered.`, true);
-  if (groups.length && tickers.length) return misplaced(of("group")[0]!);
+  if (groups.length && tickers.length) {
+    return decline(`Ask about ${nameOf(index, tickers[0]!)} or about ${groupInfo(groups[0]!).say}, not both at once.`, true);
+  }
   if (groups.length > 1) return decline("Ask about one group of companies at a time.", true);
   if (measures.length > 1) {
     return decline(`Ask for one figure at a time. This names ${measures.map(inSentence).join(" and ")}.`, true,
@@ -349,7 +351,7 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
       ["Which companies have the fastest revenue growth?", "Apple revenue CAGR"]);
     const sector = groups[0];
     if (trend) {
-      const named = sector ? index.companies.filter((c) => (groupInfo(sector).tickers ?? []).includes(c.ticker) || (!groupInfo(sector).tickers && c.sector === groupInfo(sector).sector)).slice(0, 2).map((c) => c.ticker) : [];
+      const named = sector ? index.companies.filter((c) => inGroup(groupInfo(sector), c)).slice(0, 2).map((c) => c.ticker) : [];
       return decline("A trend is shown for named companies, not for a group or a ranking. Name up to six companies.", true,
         named.length === 2 ? [questionFor({ op: "trend", measure: measure ?? "revenue", tickers: named, years: [], limit: 5 }, index), ...helpful()] : undefined);
     }
@@ -378,9 +380,11 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
       direction = speed === "slow" ? "asc" : down ? (flip ? "desc" : "asc") : (flip ? "asc" : "desc");
     } else if (lossWords && direction === "desc" && !implied.length) direction = "asc";
     if (!measure) {
-      if (moving || speed || words.has("size")) useRevenue("No figure was named, so revenue is used.");
+      // A group on its own is shown by revenue, as a company on its own is. "Best" and "worst" need a figure.
+      const plain = Boolean(sector) && !words.has("best");
+      if (moving || speed || words.has("size") || plain) useRevenue("No figure was named, so revenue is used.");
       else return decline("Name the figure to rank by, such as revenue, net margin or return on equity.", true,
-        ["Which companies have the highest net margin?", "Which companies have the highest revenue?"]);
+        (["net_margin", "revenue"] as const).map((m) => questionFor({ op: "rank", measure: m, tickers: [], years: [], rankBy: "value", direction: "desc", ...(sector ? { sector } : {}) }, index)));
     }
     if (words.has("best") && ["debt_to_equity", "long_term_debt", "liabilities", "current_liabilities", "cost_of_revenue", "sga_expense", "income_tax"].includes(measure!)) {
       return decline(`Say whether you want the highest or the lowest ${inSentence(measure!)}.`, true);
