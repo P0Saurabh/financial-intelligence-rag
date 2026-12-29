@@ -14,7 +14,8 @@ export type Entry =
   | { kind: "company"; ticker: string }
   | { kind: "outsider" }
   | { kind: "measure"; measure: Measure; note?: string }
-  | { kind: "absent"; reason: string }
+  /** A group stands for the companies to suggest instead. */
+  | { kind: "absent"; reason: string; group?: string }
   | { kind: "group"; group: string }
   | { kind: "rank"; dir: "asc" | "desc"; word: string; measure?: Measure }
   | { kind: "growth"; verb: Verb; speed?: "fast" | "slow"; yoy?: boolean }
@@ -33,15 +34,30 @@ export type Entry =
   /** Allowed only beside particular things; checked once the whole question is read. */
   | { kind: "link"; word: string };
 
-export interface GroupInfo { label: string; sector: string; tickers?: string[]; say: string }
+export interface GroupInfo {
+  label: string; say: string;
+  /** Members are the listed tickers, or else every company in these sectors. */
+  tickers?: string[]; sectors?: string[];
+  /** For a group with no agreed membership: what it means here, shown with every answer. */
+  about?: (members: string[]) => string;
+}
 
 /** Plan.sector holds either a sector name from the index or one of these keys. */
 export const GROUPS: Record<string, GroupInfo> = {
-  banks: { label: "banks", say: "banks", sector: "Financials", tickers: ["BAC", "C", "GS", "JPM", "MS", "WFC"] },
-  payments: { label: "payment companies", say: "payment companies", sector: "Financials", tickers: ["AXP", "MA", "PYPL", "V"] },
-  semiconductors: { label: "semiconductor companies", say: "semiconductor companies", sector: "Semiconductors & Hardware", tickers: ["AMD", "AVGO", "INTC", "MU", "NVDA", "QCOM", "TSM", "TXN"] },
-  drugmakers: { label: "drug makers", say: "drug makers", sector: "Healthcare", tickers: ["ABBV", "JNJ", "LLY", "MRK", "PFE"] },
-  retailers: { label: "retailers", say: "retailers", sector: "Consumer", tickers: ["COST", "HD", "WMT"] },
+  banks: { label: "banks", say: "banks", tickers: ["BAC", "C", "GS", "JPM", "MS", "WFC"] },
+  payments: { label: "payment companies", say: "payment companies", tickers: ["AXP", "MA", "PYPL", "V"] },
+  semiconductors: { label: "semiconductor companies", say: "semiconductor companies", tickers: ["AMD", "AVGO", "INTC", "MU", "NVDA", "QCOM", "TSM", "TXN"] },
+  drugmakers: { label: "drug makers", say: "drug makers", tickers: ["ABBV", "JNJ", "LLY", "MRK", "PFE"] },
+  retailers: { label: "retailers", say: "retailers", tickers: ["COST", "HD", "WMT"] },
+  // Chosen by hand: each makes AI chips, or provides AI models, cloud services or software.
+  ai: {
+    label: "AI companies", say: "AI companies", tickers: ["AMD", "AMZN", "AVGO", "GOOGL", "IBM", "META", "MSFT", "NVDA", "ORCL", "PLTR", "TSM"],
+    about: (members) => `There is no official list of AI companies. Here it means ${members.join(", ")}. Each figure is for the whole company, not only its AI business.`,
+  },
+  tech: {
+    label: "tech companies", say: "tech companies", sectors: ["Semiconductors & Hardware", "Software & Internet"],
+    about: (members) => `Tech companies here means the ${members.length} covered in chips, hardware, software and internet services.`,
+  },
 };
 
 const SECTOR_PHRASES: Record<string, string[]> = {
@@ -56,10 +72,13 @@ const SECTOR_PHRASES: Record<string, string[]> = {
 
 export function groupInfo(key: string): GroupInfo {
   return GROUPS[key] ?? {
-    label: `${key} companies`, sector: key,
+    label: `${key} companies`, sectors: [key],
     say: (SECTOR_PHRASES[key]?.[0] ?? `${key} companies`).replace(/^it /, "IT "),
   };
 }
+
+export const inGroup = (group: GroupInfo, company: { ticker: string; sector: string }): boolean =>
+  group.tickers ? group.tickers.includes(company.ticker) : (group.sectors ?? []).includes(company.sector);
 
 /** Product names that are not another name for the company, whatever the index lists. */
 export const IGNORED_ALIASES = new Set(["aws", "instagram", "youtube", "whatsapp", "linkedin", "xbox", "azure", "iphone"]);
@@ -209,6 +228,11 @@ each({ kind: "group", group: "semiconductors" }, "semiconductor companies|semico
 each({ kind: "group", group: "drugmakers" }, "pharma companies|pharma company|pharma|pharmaceutical companies|pharmaceuticals|drug makers|drugmakers|drug companies|drug company");
 each({ kind: "group", group: "retailers" }, "retailers|retailer|retail companies|retail company");
 for (const [sector, list] of Object.entries(SECTOR_PHRASES)) add({ kind: "group", group: sector }, ...list);
+
+each({ kind: "group", group: "ai" }, "ai companies|ai company|ai firms|ai firm|ai stocks|ai stock|ai businesses|artificial intelligence companies|artificial intelligence company|artificial intelligence firms|artificial intelligence stocks|generative ai companies|generative ai company|gen ai companies|companies in ai|companies are in ai|companies in artificial intelligence|companies are in artificial intelligence");
+each({ kind: "group", group: "tech" }, "tech companies|tech company|tech firms|tech stocks|technology companies|technology company|technology firms|technology stocks");
+// AI beside a figure asks for an amount that filings do not give, so it must never be read as the group.
+each({ kind: "absent", group: "ai", reason: "Figures here are for whole companies, not for AI on its own. Ask about AI companies, or for a company total." }, "ai|artificial intelligence|generative ai|gen ai");
 
 /* Things that sit close to a supported figure but are not it. A longer phrase wins over a shorter measure. */
 const NOT_COLLECTED = "That figure is not one of those collected from the filings.";

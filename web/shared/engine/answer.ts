@@ -6,7 +6,7 @@ import { breakBetween, breaksAcross, breaksFor, gapNotes, unseenFirstFilings, ye
 import { questionFor } from "./question.ts";
 import { BANKS, BANK_CASH_FLOW, growthOf, isFreeCash, isPerShare, outdated, pointOf, restatements, series, shortName, yearNumber } from "./calc.ts";
 import { companySuggestions, genericSuggestions } from "./analyze.ts";
-import { groupInfo, type GroupInfo } from "./lexicon.ts";
+import { groupInfo, inGroup, type GroupInfo } from "./lexicon.ts";
 
 const PLURAL = new Set<Measure>(["dividends_paid", "buybacks", "assets", "liabilities", "current_assets", "current_liabilities", "diluted_shares"]);
 const PROFITS = new Set<Measure>(["net_profit", "operating_profit", "gross_profit", "eps_diluted"]);
@@ -805,7 +805,8 @@ async function rankAnswer(sheet: Sheet, plan: Plan, corpus: Corpus, index: Corpu
   if (growth && isPerShare(measure) && plan.years.length > 2) {
     throw new Refusal("Per share figures can be ranked by one year of growth only, because older years may be on a different share basis.", RANK_FALLBACK);
   }
-  let members = index.companies.filter((c) => (!group || c.sector === group.sector) && (!group?.tickers || group.tickers.includes(c.ticker)));
+  let members = index.companies.filter((c) => !group || inGroup(group, c));
+  if (group?.about) sheet.warn(group.about(members.map((c) => shortName(c.name))));
   if (isFreeCash(measure)) {
     const banks = members.filter((c) => BANKS.has(c.ticker));
     if (banks.length === members.length) throw new Refusal(BANK_CASH_FLOW, RANK_FALLBACK);

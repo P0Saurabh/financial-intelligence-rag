@@ -1,6 +1,6 @@
 import type { CorpusIndex, Operation, Plan } from "../types.ts";
 import { isMeasure } from "./measures.ts";
-import { groupInfo } from "./lexicon.ts";
+import { groupInfo, inGroup } from "./lexicon.ts";
 
 const OPERATIONS: Operation[] = ["value", "trend", "growth", "cagr", "change", "compare", "rank", "restatement"];
 const KEYS = ["op", "measure", "rankBy", "direction", "tickers", "years", "sector", "limit"];
@@ -39,7 +39,9 @@ export function validatePlan(input: unknown, index: CorpusIndex): Plan | null {
     plan.direction = raw.direction;
   }
   if (!absent(raw.sector)) {
-    if (typeof raw.sector !== "string" || !index.companies.some((c) => c.sector === groupInfo(raw.sector as string).sector)) return null;
+    if (typeof raw.sector !== "string") return null;
+    const group = groupInfo(raw.sector);
+    if (!index.companies.some((c) => inGroup(group, c))) return null;
     plan.sector = raw.sector;
   }
   if (!absent(raw.limit)) {
