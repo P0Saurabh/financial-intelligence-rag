@@ -79,6 +79,8 @@ desktop.ini
 
 # Curated public demo export
 data/demo/
+# The public demo ships its database: public filings only, never private documents.
+!demo/metadata.db
 
 # Private workspace artifacts
 data/tenants/

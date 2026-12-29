@@ -36,7 +36,7 @@ from app.reasoning.question import (
     read_period,
     read_request,
 )
-from app.reranking.reranker import LightweightReranker
+from app.reranking.reranker import LightweightReranker, drop_repeats
 from app.retrieval.bm25 import BM25Retriever
 from app.retrieval.fusion import reciprocal_rank_fusion
 from app.schemas.documents import (
@@ -239,7 +239,7 @@ class ResearchWorkflow:
                 "fiscal_years": s.years or None,
                 "reporting_basis": s.basis,
             }
-            lists.append(retriever.search(query, top_k=max(s.request.top_k * 3, 15), **filters))
+            lists.append(retriever.search(query, top_k=max(s.request.top_k * 5, 25), **filters))
             if self.dense and s.request.version != RagVersion.V1:
                 try:
                     lists.append(
@@ -256,8 +256,9 @@ class ResearchWorkflow:
         if s.request.version == RagVersion.V1:
             s.citations = lists[0][: s.request.top_k] if lists else []
         else:
-            fused = reciprocal_rank_fusion(lists, top_k=max(s.request.top_k * 3, 15))
-            s.citations = self.reranker.rerank(s.request.question, fused, top_k=s.request.top_k)
+            fused = reciprocal_rank_fusion(lists, top_k=max(s.request.top_k * 5, 25))
+            ranked = self.reranker.rerank(s.request.question, fused, top_k=len(fused))
+            s.citations = drop_repeats(ranked, s.request.top_k)
         s.retrieval_ids = [c.evidence_id for c in s.citations]
         # LLM can select existing evidence only, never supply facts or answer text.
         if s.request.use_llm and self.ollama and s.citations and s.request.version == RagVersion.V4:

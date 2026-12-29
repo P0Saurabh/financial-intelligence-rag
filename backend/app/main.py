@@ -13,6 +13,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.agents.workflow import ResearchWorkflow
@@ -117,8 +118,9 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
         request_id = request.headers.get("X-Request-ID", f"req_{uuid.uuid4().hex[:10]}")
 
         # Count every request, including ones that fail authentication, so keys cannot be guessed
-        # without limit. The health check and CORS preflight are exempt.
-        if request.url.path != "/api/health" and request.method != "OPTIONS":
+        # without limit. The health check, CORS preflight and the web page's own files are exempt.
+        page_file = cfg.static_dir and request.method in {"GET", "HEAD"} and not request.url.path.startswith("/api/")
+        if request.url.path != "/api/health" and request.method != "OPTIONS" and not page_file:
             client_ip = request.client.host if request.client else "unknown"
             allowed, retry_after = limiter.allow(client_ip)
             if not allowed:
@@ -202,6 +204,9 @@ def create_app(settings: Settings | None = None, db_path: str | None = None) -> 
         allow_headers=["*"],
     )
     app.include_router(router)
+    if cfg.static_dir:
+        # Mounted last, so it only answers paths the API does not. It refuses to start without the files.
+        app.mount("/", StaticFiles(directory=cfg.static_dir, html=True), name="site")
     return app
 
 

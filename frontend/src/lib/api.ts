@@ -66,7 +66,7 @@ export type VerificationLabel = "supported" | "conflicting" | "insufficient" | "
 
 export interface HealthResponse {
   status: string; app_version: string; document_count: number;
-  admin_enabled: boolean; auth_required: boolean; saas_mode: boolean;
+  admin_enabled: boolean; auth_required: boolean; saas_mode: boolean; public_demo: boolean;
 }
 export interface DocumentMetadata {
   document_id: string; company: string; ticker: string; fiscal_year: string; reporting_basis: ReportingBasis;

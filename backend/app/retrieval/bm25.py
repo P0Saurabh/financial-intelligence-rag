@@ -11,8 +11,36 @@ from app.schemas.documents import ChunkEvidence, ReportingBasis
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 
 
+# Words that say how a question is put, not what it is about.
+STOPWORDS = frozenset(
+    re.findall(
+        r"\S+",
+        """a about an and any are as at be been by can could describe described describes did discuss discusses do
+    does explain filing filings for from give had has have how i in into is it its me much of on or our per
+    please provide relying report reports response s said say says shown tell that the their them there these
+    they this those to us using was we were what when where which who why will with would year years you
+    your""",
+    )
+)
+# Longest first. A word keeps at least four letters, so short words are left alone.
+_ENDINGS = (
+    "itively", "itions", "itive", "ition", "itors", "itor", "ations", "ation", "ating", "ated", "ates", "ate",
+    "ments", "ment", "ions", "ion", "ings", "ing", "ies", "ers", "ive", "ed", "er", "es", "e", "s", "y",
+)
+
+
+def stem(word: str) -> str:
+    """Group forms of a word: competition, competitive, competitors and compete."""
+    if word.isalpha():
+        for ending in _ENDINGS:
+            if word.endswith(ending) and len(word) - len(ending) >= 4:
+                return word[: -len(ending)]
+    return word
+
+
 def tokenize(text: str) -> list[str]:
-    return _TOKEN_RE.findall(text.lower())
+    """Search terms of a text, without filler words and grouped by word family."""
+    return [stem(w) for w in _TOKEN_RE.findall(text.lower()) if w not in STOPWORDS]
 
 
 def matches_filters(
@@ -64,11 +92,15 @@ class BM25Retriever:
         reporting_basis: ReportingBasis | None = None,
     ) -> list[ChunkEvidence]:
         q_tokens = tokenize(query)
+        # Every passage is from the companies asked about, so their names tell passages apart by accident only.
+        names = {t for company in companies or [] for t in tokenize(company)}
+        q_tokens = [t for t in q_tokens if t not in names] or q_tokens
         if not q_tokens or not self.chunks:
             return []
 
         scored: list[tuple[float, ChunkEvidence]] = []
         filter_tiny = len(self.chunks) > 20
+        figure_terms = {stem(w) for w in ("revenue", "profit", "margin", "debt", "growth", "income", "cash")}
         for idx, chunk in enumerate(self.chunks):
             if filter_tiny and len(chunk.text.strip()) < 45:
                 continue
@@ -85,10 +117,10 @@ class BM25Retriever:
                 denom = tf + self.k1 * (1.0 - self.b + self.b * (dl / (self._avgdl or 1.0)))
                 score += idf * ((tf * (self.k1 + 1.0)) / denom)
             if score > 0.0:
+                if not set(q_tokens).isdisjoint(tokenize(chunk.section)):
+                    score *= 1.3  # the section is about it, not only the sentence
                 # Light boost for chunks with concrete numeric figures on financial queries
-                if any(ch.isdigit() for ch in chunk.text) and any(
-                    kw in q_tokens for kw in ("revenue", "profit", "margin", "debt", "growth", "income", "cash")
-                ):
+                if any(ch.isdigit() for ch in chunk.text) and not figure_terms.isdisjoint(q_tokens):
                     score *= 1.15
                 scored.append((score, chunk.model_copy(update={"score": round(score, 6)})))
 

@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     saas_data_dir: Path = Path("./data/tenants")
     saas_seed_db: Path | None = None
     public_readonly_demo: bool = False
+    # Built web pages to serve beside the API, so a small deployment needs one service.
+    static_dir: Path | None = None
     enable_dense: bool = False
     enable_langgraph: bool = False
     enable_cross_encoder: bool = False
@@ -78,9 +80,9 @@ class Settings(BaseSettings):
     omnifex_api_key: str = ""  # Empty = open local dev; set in env for protected deploy
     rate_limit_per_minute: int = Field(default=60, ge=1, le=10000)
 
-    @field_validator("saas_seed_db", mode="before")
+    @field_validator("saas_seed_db", "static_dir", mode="before")
     @classmethod
-    def _empty_seed_means_none(cls, value):
+    def _empty_path_means_none(cls, value):
         return None if value == "" else value
 
     @property

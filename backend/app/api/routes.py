@@ -140,6 +140,7 @@ def health(
         admin_enabled=settings.enable_admin_endpoints,
         auth_required=bool(settings.omnifex_api_key) or settings.saas_mode,
         saas_mode=settings.saas_mode,
+        public_demo=settings.public_readonly_demo,
     )
 
 

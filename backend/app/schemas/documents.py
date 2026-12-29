@@ -220,3 +220,4 @@ class HealthResponse(BaseModel):
     admin_enabled: bool = True
     auth_required: bool = False
     saas_mode: bool = False
+    public_demo: bool = False

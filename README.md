@@ -89,7 +89,7 @@ Latest run: 150 FinanceBench questions, **extracted evidence-page corpus only**,
 | V3 | 0.8656 | 0.6630 | 0.7075 | 12.86 ms |
 | V4 | 0.8656 | 0.6630 | 0.7075 | 12.08 ms |
 
-This diagnostic uses corpus-aware company/year filters and an isolated extracted-page corpus. It is not directly comparable to the older recorded benchmark, is not a full-PDF retrieval test, and does not measure final answer accuracy. The strict structured-fact policy intentionally abstains when FinanceBench evidence has not been reviewed. Benchmark records are available in `evaluation/results/`.
+These numbers were recorded before the search changes of 29 December 2026 (word families, filler words, section titles) and have not been measured again. This diagnostic uses corpus-aware company/year filters and an isolated extracted-page corpus. It is not directly comparable to the older recorded benchmark, is not a full-PDF retrieval test, and does not measure final answer accuracy. The strict structured-fact policy intentionally abstains when FinanceBench evidence has not been reviewed. Benchmark records are available in `evaluation/results/`.
 
 ## Deployment and documentation
 

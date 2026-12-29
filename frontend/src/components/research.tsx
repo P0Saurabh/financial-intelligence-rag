@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent, type RefObject } from "rea
 import type { CalculationTrace, ChunkEvidence, DocumentMetadata, Fact, ResearchQueryResponse } from "@/lib/api";
 import { amount, download, inUnit, label, page, result, toBase, unitAsked } from "@/lib/format";
 import { Alert, CopyButton, Dialog, Scroll, Tick } from "./ui";
+import { kind } from "./library";
 import { PageHead } from "./shell";
 import type { About } from "./source";
 
@@ -58,6 +59,9 @@ function starters(docs: DocumentMetadata[]) {
   ];
 }
 
+/** One question about the text, when a filing with pages of text is in the library. */
+const aboutText = (docs: DocumentMetadata[]) => coverage(docs.filter((d) => kind(d) === "PDF filing")).slice(0, 1).map((c) => `What does ${c.company} say about competition?`);
+
 export function ResearchHome({ docs, busy, error, onRetry, onAsk, onLibrary, canUpload, loading }: {
   docs: DocumentMetadata[]; busy: string; error: string; onRetry?: () => void; onAsk: (q: string) => void; onLibrary: () => void; canUpload: boolean; loading: boolean;
 }) {
@@ -73,7 +77,7 @@ export function ResearchHome({ docs, busy, error, onRetry, onAsk, onLibrary, can
           <section aria-labelledby="try">
             <h2 id="try">Questions to try</h2>
             <ul className="lines">
-              {starters(docs).map((q) => <li key={q}><button type="button" className="line" disabled={!!busy} onClick={() => onAsk(q)}>{q}</button></li>)}
+              {[...starters(docs), ...aboutText(docs)].map((q) => <li key={q}><button type="button" className="line" disabled={!!busy} onClick={() => onAsk(q)}>{q}</button></li>)}
             </ul>
           </section>
           <section aria-labelledby="covered">
@@ -164,6 +168,9 @@ function plain(r: ResearchQueryResponse) {
 
 const reasonOf = (r: ResearchQueryResponse) => (r.facts?.length ? plain(r).split("\n")[0] : plain(r));
 /** The reason above the figures already says which are missing. */
+/** A question about the text of the filings, which search can help with. It has no figure to verify. */
+const isSearch = (r: ResearchQueryResponse) => r.abstained && r.citations.length > 0 && r.answer.startsWith("This was not read as a question about a stored figure");
+const SEARCHED = "Passages found by text search. Read them before relying on them.";
 const notesOf = (r: ResearchQueryResponse) => r.warnings.filter((w) => !(r.abstained && (w.startsWith("Unverified or missing: ") || r.answer.includes(w) || /^Currencies differ/.test(w))));
 const sentence = (w: string) => w.replace(/\b([a-z]+(?:_[a-z]+)+)\b/g, (m) => m.replaceAll("_", " "));
 
@@ -208,6 +215,7 @@ function changed(c: CalculationTrace, facts: Fact[], unit?: string) {
 /** The answer in one sentence, written from the stored figures and never by a model. */
 function headline(r: ResearchQueryResponse, facts: Fact[], calcs: CalculationTrace[]) {
   // A decline opens with its reason. Any lines under it repeat the figures shown below.
+  if (isSearch(r)) return "What the filings say";
   if (r.abstained) return reasonOf(r);
   const unit = unitAsked(r.question);
   if (calcs.length === 1) {
@@ -239,7 +247,7 @@ function headline(r: ResearchQueryResponse, facts: Fact[], calcs: CalculationTra
 }
 
 function asText(r: ResearchQueryResponse) {
-  const lines = [r.question, "", r.abstained ? `Not verified. ${reasonOf(r)}` : "Verified."];
+  const lines = [r.question, "", isSearch(r) ? SEARCHED : r.abstained ? `Not verified. ${reasonOf(r)}` : "Verified."];
   for (const c of r.calculations) if (c.result != null) lines.push(`${label(c.formula_name)}, ${who(c)}: ${result(c.result, c.unit)} = ${c.expression}`);
   for (const f of r.facts ?? []) lines.push(`${f.company} ${f.fiscal_year} ${label(f.metric).toLowerCase()} (${f.reporting_basis}): ${amount(f.value, f.currency, f.scale_unit)}`);
   if (!r.facts?.length && !r.abstained) lines.push(plain(r));
@@ -267,7 +275,7 @@ export function ResearchResult({ entry: r, docs, busy, error, onRetry, onAsk, on
   const single = !calcs.length && facts.length === 1 ? facts[0] : null;
   return (
     <article className="answer">
-      <p className={`status ${r.abstained ? "bad" : ""}`}>{r.abstained ? "Not verified. No figure is given as the answer." : "Verified. Every figure comes from a stored record."}</p>
+      <p className={isSearch(r) ? "muted" : `status ${r.abstained ? "bad" : ""}`}>{isSearch(r) ? SEARCHED : r.abstained ? "Not verified. No figure is given as the answer." : "Verified. Every figure comes from a stored record."}</p>
       {title && <p className="asked">{r.question}</p>}
       <h1 ref={heading} tabIndex={-1}>{title || r.question}</h1>
 
@@ -296,15 +304,15 @@ export function ResearchResult({ entry: r, docs, busy, error, onRetry, onAsk, on
 
       {r.citations.length > 0 && (
         <section>
-          <h2>{r.abstained && !facts.length ? "Passages that may help" : "Sources"}</h2>
-          {r.abstained && !facts.length && <p className="muted">These passages were retrieved, not checked. They do not prove an answer.</p>}
+          <h2>{isSearch(r) ? "Closest passages" : r.abstained && !facts.length ? "Passages that may help" : "Sources"}</h2>
+          {r.abstained && !facts.length && !isSearch(r) && <p className="muted">These passages were retrieved, not checked. They do not prove an answer.</p>}
           <ul className="lines">
             {r.citations.map((c) => (
               <li key={c.evidence_id}>
                 <button type="button" className="line source" onClick={() => onOpen(c.evidence_id, c)}>
                   <strong>{c.company}, {c.fiscal_year}</strong>
                   <span className="muted">{c.section || "Filing"}, {page(c).replace(/^P(?=age)/, "p")}</span>
-                  <span className="excerpt">{c.text}</span>
+                  <span className="excerpt">{c.section ? c.text.replace(`[${c.section}]`, "").trim() : c.text}</span>
                 </button>
               </li>
             ))}

@@ -30,7 +30,7 @@ export function Shell<V extends string>({ title, note, nav, view, onView, side, 
   side?: ReactNode; foot: ReactNode; children: ReactNode;
 }) {
   const page = title ?? nav.find((n) => n.id === view)?.label;
-  useEffect(() => { document.title = page ? `${page} | Omnifex` : "Omnifex, private edition"; }, [page]);
+  useEffect(() => { document.title = page ? `${page} | Omnifex` : "Omnifex"; }, [page]);
   return (
     <div className="shell">
       <a className="skip" href="#content" onClick={(e) => { e.preventDefault(); document.getElementById("content")?.focus(); }}>Skip to content</a>

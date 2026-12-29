@@ -109,7 +109,7 @@ export default function WorkspacePage() {
   return (
     <Shell
       title={view === "research" ? current?.question : undefined}
-      note="Private edition" view={view} onView={go}
+      note={health?.public_demo ? "Public demo" : "Private edition"} view={view} onView={go}
       nav={[{ id: "research", label: "Ask" }, { id: "compare", label: "Compare" }, { id: "library", label: "Library", count: docs.length }]}
       side={entries.length > 0 && (
         <section className="recent" aria-labelledby="recent">
@@ -131,7 +131,7 @@ export default function WorkspacePage() {
               <button type="button" className="side-link" onClick={() => setDialog("password")}>Change password</button>
               <button type="button" className="side-link" onClick={() => void logoutAccount().catch(() => {}).finally(() => location.reload())}>Sign out</button>
             </>
-          ) : <button type="button" className="side-link" onClick={() => setDialog("key")}>Access key</button>}
+          ) : !health?.public_demo && <button type="button" className="side-link" onClick={() => setDialog("key")}>Access key</button>}
         </>
       }
     >
@@ -143,6 +143,7 @@ export default function WorkspacePage() {
       {/* Kept mounted so a comparison survives a visit to another view. */}
       <div hidden={view !== "compare"}>{!loading && <Compare docs={docs} onOpen={open} />}</div>
       {view === "library" && <Filings docs={docs} loading={loading} operator={false} canEdit={!!account} onChanged={connect} />}
+      {health?.public_demo && <p className="fine">This is a read-only demo with a few public filings. Questions are not saved, so an answer is gone after a refresh.</p>}
       <p className="fine">A research tool, not investment advice. Unverified figures are named, never guessed.</p>
 
       {source && <SourcePanel key={source.id} request={source} docs={docs} onClose={() => setSource(null)} />}
