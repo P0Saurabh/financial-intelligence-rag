@@ -113,9 +113,12 @@ const OUTSIDERS = [
   "blackrock", "at&t", "best buy", "rivian", "lucid", "byd", "lockheed", "kraft heinz", "philip morris",
 ];
 
-/** Words that are never taken to be a misspelling of something else. */
+/** Words, and other firms, close to a name here. They are asked about, never read as that name. */
 const REAL_WORDS = new Set(("apply ample applet maple micro inter goggle goggles well wells mercy merch adore " +
-  "grass margins incomes retire current currant researcher profits intl").split(" "));
+  "grass margins incomes retire current currant researcher profits intl " +
+  "abbie accentual accentuate adventure ampex bells billy choke cognizance cooke coracle crisco dapple dilly filly gilly goodman hilly inuit " +
+  "jilly killy lilla lille lilli lily lintel lolly macron merak merci metal metals microdot micros microport microvolt milly omicron papal " +
+  "pepsin silly tessa tilly umber vista vistas welles willy winpro fattest largess").split(" "));
 
 const phrases = new Map<string, Entry>();
 const keyOf = (tokens: Token[]) => tokens.map((t) => t.norm).join(" ");
@@ -289,7 +292,12 @@ function namesOf(index: CorpusIndex): Names {
 }
 
 /** The same word with one letter wrong, used only when exactly one reading is close. */
-const REPAIRABLE = ["revenue", "revenues", "margin", "margins", "profit", "operating", "earnings", "income", "growth", "compare", "equity", "assets", "liabilities", "dividends", "dividend", "buybacks", "research", "inventory", "diluted", "highest", "lowest", "fastest", "growing", "gross", "restated", "restatement", "expenditure", "leverage"];
+const REPAIRABLE = ["revenue", "revenues", "margin", "margins", "profit", "operating", "earnings", "income", "growth", "compare", "equity", "assets", "liabilities", "dividends", "dividend", "buybacks", "research", "inventory", "diluted", "biggest", "largest", "smallest", "companies", "technology", "software", "semiconductor", "semiconductors", "highest", "lowest", "fastest", "growing", "gross", "restated", "restatement", "expenditure", "leverage"];
+
+/** Common slips that the rules below are too strict to catch. */
+const SLIPS: Record<string, string> = {
+  wich: "which", whitch: "which", wat: "what", teh: "the", compair: "compare", tec: "tech", flwo: "flow", cahs: "cash", debth: "debt", dept: "debt",
+};
 
 /** Ordinary question words, put right only when two neighbouring letters were swapped. */
 const SWAPPABLE = ["what", "which", "show", "have", "does", "much", "many", "company", "companies", "latest"];
@@ -298,6 +306,7 @@ let vocabulary: Set<string> | undefined;
 
 function repair(word: string, names: Names): { meant: string; ticker?: string } | undefined {
   vocabulary ??= new Set([...phrases.keys()].flatMap((k) => k.split(" ")));
+  if (Object.hasOwn(SLIPS, word)) return { meant: SLIPS[word]! };
   if (word.length < 4 || REAL_WORDS.has(word) || vocabulary.has(word) || names.words.has(word) || !/^\p{L}+$/u.test(word)) return undefined;
   if (word.endsWith("s") && names.map.has(word.slice(0, -1))) return undefined;
   const swapped = SWAPPABLE.find((v) => v.length === word.length && distance(word, v, 1) === 1 && [...v].sort().join("") === [...word].sort().join(""));
@@ -332,6 +341,66 @@ export function correct(tokens: Token[], taken: Set<number>, index: CorpusIndex)
     return { ...token, norm: found.meant };
   });
   return { tokens: out, typos };
+}
+
+/** A company that unread words may be a misspelling of. Only a sure one is answered. */
+export interface Guess { from: number; to: number; ticker: string; sure: boolean }
+
+/** How many slips apart two names are, word by word, or undefined when they are not close. */
+function slips(written: string[], name: string[]): number | undefined {
+  if (written.length !== name.length) {
+    // "pay pal", "cocacola": the same letters with the spaces elsewhere.
+    const whole = name.join("");
+    return whole.length >= 6 && written.join("") === whole ? 0 : undefined;
+  }
+  let total = 0;
+  for (const [i, word] of written.entries()) {
+    const want = name[i]!;
+    if (word === want) continue;
+    // A four-letter name is close to too many words, so only a letter added to it counts.
+    // Beside the rest of a longer name ("coka cola") any one slip does.
+    const long = want.length >= 5 ? word.length >= 4 : want.length === 4 && word[0] === want[0] && word.length === (written.length > 1 ? 4 : 5);
+    const max = written.length === 1 && want.length >= 7 && word.length >= 7 && word[0] === want[0] ? 2 : 1;
+    const apart = long ? distance(word, want, max) : max + 1;
+    if (apart > max) return undefined;
+    total += apart;
+  }
+  return total;
+}
+
+/**
+ * Companies that the unread words come close to, whatever letter they start with. Each has to be
+ * the only name that close, among the companies covered and the well-known ones that are not.
+ */
+export function guessNames(tokens: Token[], unread: Set<number>, taken: Set<number>, index: CorpusIndex): Guess[] {
+  const { map } = namesOf(index);
+  const known = [...[...map].filter(([k]) => !CAPITALISED_ONLY.has(k)).map(([k, t]) => [k.split(" "), t] as const), ...OUTSIDERS.map((o) => [tokenize(o).map((t) => t.norm), ""] as const)];
+  const guesses: Guess[] = [];
+  let next = 0;
+  for (let from = 0; from < tokens.length; from++) {
+    if (from < next) continue;
+    for (let to = Math.min(from + 3, tokens.length - 1); to >= from; to--) {
+      const at = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+      const words = at.map((i) => tokens[i]!.norm);
+      if (!at.some((i) => unread.has(i)) || at.some((i) => taken.has(i)) || !words.every((w) => /^[\p{L}&]+$/u.test(w))) continue;
+      let best = Infinity;
+      let found = new Set<string>();
+      for (const [name, ticker] of known) {
+        const apart = slips(words, name);
+        if (apart === undefined || apart > best) continue;
+        if (apart < best) found = new Set();
+        best = apart;
+        found.add(ticker);
+      }
+      const [ticker] = found;
+      if (found.size !== 1 || !ticker) continue;
+      const single = words.length === 1;
+      guesses.push({ from, to, ticker, sure: !(single && (best > 1 || REAL_WORDS.has(words[0]!))) });
+      next = to + 1;
+      break;
+    }
+  }
+  return guesses;
 }
 
 /**

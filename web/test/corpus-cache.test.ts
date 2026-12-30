@@ -57,4 +57,18 @@ describe.skipIf(!existsSync(new URL("index.json", DATA)))("the Worker's data cac
     const env = binding((path) => (path === ALL ? new Response("no", { status: 404 }) : file(path)));
     expect((await answerQuestion("biggest net margin improvement", corpusFrom(env))).status).toBe("verified");
   });
+
+  it("gives each of 300 visitors asking at once their own answer", async () => {
+    const { companies } = JSON.parse(readFileSync(new URL("index.json", DATA), "utf8")) as { companies: { name: string }[] };
+    const asked = ["revenue", "net profit", "net margin", "revenue growth", "total assets", "operating cash flow"]
+      .flatMap((figure) => companies.map((c) => `${c.name} ${figure}`)).slice(0, 300);
+    const plain = ({ elapsedMs: _, ...answer }: Awaited<ReturnType<typeof answerQuestion>>) => answer;
+    const together = binding(async (path) => {
+      await new Promise((done) => setTimeout(done, path.length % 7));
+      return file(path);
+    });
+    const answers = await Promise.all(asked.map((q) => answerQuestion(q, corpusFrom(together))));
+    const alone = binding(file);
+    for (const [i, q] of asked.entries()) expect(plain(answers[i]!), q).toEqual(plain(await answerQuestion(q, corpusFrom(alone))));
+  });
 });

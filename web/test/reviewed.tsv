@@ -894,3 +894,36 @@ top banks	rank revenue - - desc in=banks
 software companies	rank revenue - - desc in=Software_&_Internet
 best bank	decline
 top companies	decline
+disco revenue	value revenue CSCO -
+sisco net margin 2024	value net_margin CSCO 2024
+cisko revenue	value revenue CSCO -
+nvidea revenue	value revenue NVDA -
+envidia revenue	value revenue NVDA -
+fizer revenue	value revenue PFE -
+phizer revenue	value revenue PFE -
+pepsy revenue	value revenue PEP -
+infosis revenue	value revenue INFY -
+costko revenue	value revenue COST -
+coka cola revenue	value revenue KO -
+cocacola revenue	value revenue KO -
+pay pal revenue	value revenue PYPL -
+sales force revenue	value revenue CRM -
+goldman sach revenue	value revenue GS -
+jp morgen revenue	value revenue JPM -
+bank of amerca revenue	value revenue BAC -
+jonson and jonson revenue	value revenue JNJ -
+home depo revenue	value revenue HD -
+compare disco and nvidea revenue	compare revenue CSCO,NVDA -
+wich company has the highest revenue	rank revenue - - desc
+top ai compnies	rank revenue - - desc in=ai
+bigest company	rank revenue - - desc
+bank of africa revenue	decline
+sysco revenue	decline
+tesco revenue	decline
+nikon revenue	decline
+vista revenue	decline
+metal revenue	decline
+adventure revenue	decline
+phase revenue	decline
+starbuks revenue	decline
+apple disco	compare revenue AAPL,CSCO -
