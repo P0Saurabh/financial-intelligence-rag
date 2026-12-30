@@ -38,6 +38,7 @@ A zero-cost public deployment of the project: one Cloudflare Worker plus static 
 - "Last year" is the calendar year before the newest filing in the data, read as the fiscal year that ended in it. "The latest year" and "last fiscal year" are the newest year each company has filed.
 - A figure more than two years older than the company's newest filing is not given as its current one. The answer declines and offers the year by name.
 - A change between two percentages is given in points. From or to a loss, the two amounts are given without a percentage.
+- A misspelt company name is read as the one covered company it is a slip away from, and the answer says so (`Read "disco" as Cisco`). A real word or a weaker match ("apply", "vista") is asked about instead: "Did you mean Apple?"
 - A group named without a figure ("AI companies", "banks") is ranked by revenue, and the answer says so. "Best" and "worst" still need a figure.
 - "AI companies" is a list chosen by hand in `web/shared/engine/lexicon.ts`: companies that make AI chips, or provide AI models, cloud services or software. Every such answer names them. "AI revenue" is declined, because the data holds whole-company figures only.
 - A list that names a group and a measure but no direction ("banks by net margin") runs from the highest, and the answer says so.

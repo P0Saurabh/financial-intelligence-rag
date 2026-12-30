@@ -1,12 +1,16 @@
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { MEASURES, type Measure } from "../lib/engine.ts";
 import { navigate } from "../lib/router.tsx";
 import type { Load } from "../lib/data.ts";
 
-export function AskForm({ initial = "", label, autoFocus = false, onAsk }: {
+export function AskForm({ initial = "", label, autoFocus = false, answered = 0, onAsk }: {
   initial?: string; label: string; autoFocus?: boolean; onAsk?: (q: string) => void;
+  /** Goes up with each answer, which empties the box for the next question. */
+  answered?: number;
 }) {
   const [q, setQ] = useState(initial);
+  // Whatever was typed while the answer loaded is kept.
+  useEffect(() => { if (answered) setQ((text) => (text.trim() === initial ? "" : text)); }, [answered]);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const text = q.trim();
@@ -21,7 +25,7 @@ export function AskForm({ initial = "", label, autoFocus = false, onAsk }: {
         <input
           id="ask-input" type="text" value={q} onChange={(e) => setQ(e.target.value)}
           minLength={3} maxLength={300} required autoComplete="off" autoFocus={autoFocus}
-          placeholder="Apple revenue over the last 5 years"
+          placeholder={answered ? "Ask another question" : "Apple revenue over the last 5 years"}
         />
         <button type="submit" className="btn primary">Ask</button>
       </div>

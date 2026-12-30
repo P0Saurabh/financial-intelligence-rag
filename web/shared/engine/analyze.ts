@@ -8,7 +8,7 @@ import { MEASURES, inSentence } from "./measures.ts";
 import { shortName, yearNumber } from "./calc.ts";
 import { monthName } from "./format.ts";
 import { isWordToken, summaryOf, tokenize, type Token } from "./text.ts";
-import { correct, groupInfo, inGroup, match, type Entry, type Span } from "./lexicon.ts";
+import { correct, groupInfo, guessNames, inGroup, match, type Entry, type Span } from "./lexicon.ts";
 import { readPeriods } from "./periods.ts";
 import { questionFor } from "./question.ts";
 
@@ -95,7 +95,7 @@ const NUMBER_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 
 
 type Of<K extends Entry["kind"]> = Span & { entry: Extract<Entry, { kind: K }> };
 
-export function analyze(question: string, index: CorpusIndex): Analysis {
+export function analyze(question: string, index: CorpusIndex, guessed = false): Analysis {
   const written = tokenize(question);
   const periods = readPeriods(written);
   const { tokens, typos } = correct(written, periods.taken, index);
@@ -165,6 +165,23 @@ export function analyze(question: string, index: CorpusIndex): Analysis {
     const shown = unread.find((t) => isWordToken(t) && !SMALL.has(t.norm)) ?? unread.find(isWordToken) ?? unread[0]!;
     if (/^\d/.test(shown.raw) && tokens.some((t) => /^(over|above|under|below|than|least|exceed\w*|pass\w*|reach\w*)$/.test(t.norm))) {
       return decline("Filtering by a threshold is not supported. Ask which companies rank highest or lowest instead.");
+    }
+    const guesses = guessed ? [] : guessNames(
+      tokens, new Set(tokens.flatMap((_, i) => (used.has(i) ? [] : [i]))), periods.taken, index,
+      // A second reading of a company already named is an extra word, unless it takes in the first: "goldman sach".
+    ).filter((g) => !tickers.includes(g.ticker) || companies.some((s) => s.entry.ticker === g.ticker && s.from >= g.from && s.to <= g.to));
+    if (guesses.length) {
+      let text = question;
+      for (const g of [...guesses].reverse()) text = `${text.slice(0, tokens[g.from]!.start)}${nameOf(index, g.ticker)}${text.slice(tokens[g.to]!.end)}`;
+      const reread = analyze(text, index, true);
+      const written = (g: (typeof guesses)[number]) => question.slice(tokens[g.from]!.start, tokens[g.to]!.end).replace(/['’]s?$/, "");
+      if (reread.plan && guesses.every((g) => g.sure)) {
+        return { ...reread, notes: [...guesses.map((g) => `Read "${written(g)}" as ${nameOf(index, g.ticker)}. If you meant something else, check the spelling.`), ...reread.notes] };
+      }
+      if (reread.plan) {
+        const unsure = guesses.find((g) => !g.sure)!;
+        return decline(`"${written(unsure)}" was not understood. Did you mean ${nameOf(index, unsure.ticker)}?`, false, [...new Set([questionFor(reread.plan, index), ...companySuggestions(index, unsure.ticker)])]);
+      }
     }
     // The same question without the words that were not read, offered and never answered unasked.
     let kept = question;

@@ -61,7 +61,7 @@ function Proof() {
   );
 }
 
-function Result({ q, attempt }: { q: string; attempt: number }) {
+function Result({ q, attempt, onAnswer }: { q: string; attempt: number; onAnswer: () => void }) {
   const [state, setState] = useState<{ key?: string; answer?: Answer; error?: string }>({});
   const [reworded, setReworded] = useState<{ key?: string; list: string[] }>({ list: [] });
   const key = `${attempt}:${q}`;
@@ -72,6 +72,8 @@ function Result({ q, attempt }: { q: string; attempt: number }) {
       (answer) => {
         if (!live()) return;
         setState({ key, answer });
+        // A declined question stays in the box to be reworded.
+        if (answer.status === "verified") onAnswer();
         if (answer.status === "declined" && answer.rephrasable)
           suggest(q, controller.signal).then((list) => { if (live()) setReworded({ key, list }); });
       },
@@ -90,6 +92,7 @@ function Result({ q, attempt }: { q: string; attempt: number }) {
     <div>
       <p role="status" className="sr-only">{current.answer ? (current.answer.status === "declined" ? "Declined. The reason follows." : "Answer ready.") : ""}</p>
       {!current.answer && <h1 className="sr-only">{q}</h1>}
+      {current.answer?.status === "verified" && <p className="muted you-asked">You asked: {q}</p>}
       {current.error !== undefined && (
         <div role="alert" className="notice">
           <p className="neg">The question could not be answered. {current.error}</p>
@@ -106,6 +109,9 @@ function Result({ q, attempt }: { q: string; attempt: number }) {
 export default function AskPage() {
   const q = useLocation().params.get("q")?.trim() ?? "";
   const [attempt, setAttempt] = useState(0);
+  // The question sent from the box, where the cursor then stays for the next one.
+  const [typed, setTyped] = useState("");
+  const [answered, setAnswered] = useState({ q: "", count: 0 });
   const index = useAsync(() => corpus.index(), "index");
   useEffect(warm, []);
   usePage(q ? q : "Omnifex", q ? `Answer from SEC filings: ${q}` : "Ask about revenue, margins, growth and restatements. Every figure opens to its SEC filing.");
@@ -117,13 +123,14 @@ export default function AskPage() {
 
   const onAsk = (text: string) => {
     setAttempt((n) => n + 1);
+    setTyped(text);
     if (text !== q) navigate(`/?q=${encodeURIComponent(text)}`);
   };
 
   const form = (
     <AskForm
-      key={q} initial={q} label="Your question" onAsk={onAsk}
-      autoFocus={!q && window.matchMedia("(min-width: 800px) and (pointer: fine)").matches}
+      key={q} initial={q} label="Your question" onAsk={onAsk} answered={answered.q === q ? answered.count : 0}
+      autoFocus={(!q || typed === q) && window.matchMedia("(min-width: 800px) and (pointer: fine)").matches}
     />
   );
 
@@ -136,7 +143,7 @@ export default function AskPage() {
           </div>
         </div>
         <div className="wrap narrow page-body">
-          <Result q={q} attempt={attempt} />
+          <Result q={q} attempt={attempt} onAnswer={() => setAnswered((a) => ({ q, count: a.count + 1 }))} />
         </div>
       </div>
     );

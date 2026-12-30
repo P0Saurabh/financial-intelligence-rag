@@ -84,6 +84,10 @@ export const CASES: Case[] = [
   ok("which semiconductor companies have the highest gross margin", "rank", "gross_margin", []),
   ok("fastest growing software companies", "rank", "revenue", [], { says: /fastest revenue growth/ }),
   ok("top 5 by net profit", "rank", "net_profit", [], { warns: /reporting in USD/ }),
+  // a misspelt name is read as the one company it is close to; a real word is asked about instead
+  ok("disco revenue", "value", "revenue", ["CSCO"], { says: /^Cisco/, warns: /Read "disco" as Cisco\. If you meant something else/ }),
+  no("apply revenue", /Did you mean Apple\?/),
+  no("vista revenue", /Did you mean Visa\?/),
   // AI is a group of companies here, never an amount: filings give no AI revenue
   ok("top AI companies by revenue", "rank", "revenue", [], { says: /among AI companies/, warns: /no official list of AI companies.*NVIDIA.*whole company/ }),
   ok("AI companies", "rank", "revenue", [], { warns: /No figure was named, so revenue is used/ }),
