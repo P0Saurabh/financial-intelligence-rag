@@ -28,7 +28,7 @@ npx cf auth login
 npm run deploy
 ```
 
-This project runs at <https://finance.omnifex.in>, and <https://omnifex.saurabhp0402.workers.dev> still works. To deploy to your own account, change or remove `domains` in `cloudflare.config.ts`, and set `VITE_SITE_URL` to your address so that link previews use it. Change `name` in the same file first if your account already has a Worker called `omnifex`, because deploying replaces it.
+This project runs at <https://finance.omnifex.in>, and <https://omnifex.saurabhp0402.workers.dev> still works. To deploy to your own account, change or remove `accountId` and `domains` in `cloudflare.config.ts`, and set `VITE_SITE_URL` to your address so that link previews use it. Change `name` in the same file first if your account already has a Worker called `omnifex`, because deploying replaces it.
 
 ## Free plan limits
 
